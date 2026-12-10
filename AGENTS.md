@@ -38,6 +38,7 @@
 ## 本地参考仓库
 
 - `drorlab/conformix`：`/home/ethan/conformix`（ConforMix 原版实现，参考 TDS/SMC 引导采样与过滤逻辑）
+- `conformix-ethan`：`/home/ethan/conformix-ethan`（作者自改版 ConforMix，含 `datasets/` 基准数据、RMSD/PCA/口袋分析脚本与对照势函数）
 - `aqlaboratory/confornets`：`/home/ethan/confornets`（基于潜在表示的构象控制参考实现）
 
 ## 架构与开发约束
@@ -53,6 +54,8 @@
    - `origin`：`git@github.com:EthanCaol/boltz-2.git`（个人开发与推送远端）
    - `upstream`：`https://github.com/jwohlwend/boltz.git`（官方上游，仅用于同步参考）
    - 不要将 `.venv/`、`boltz_results_*/`、临时实验输出或大体积权重文件提交到仓库。
+5. **实验与采样产物默认落盘**：
+   - 任何 GPU 采样、基准验证或探索实验脚本，都必须将采样构象的原始三维坐标（`.cif` 与/或坐标 `.npz`）、默认参考结构、配置及元数据一并落盘，严禁只保存汇总标量（如仅存 RMSD 均值/JSON），以确保后续 RMSD、PCA、口袋几何或置信度二次分析可直接复用，无需重复消耗 GPU 重跑。
 
 ## 交互与文风规范
 

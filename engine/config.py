@@ -98,6 +98,8 @@ class SteeringConfig:
     # FK / SMC parameters
     use_fk_resampling: bool = True
     fk_lambda: float = 1.0
+    fk_ll_weight: float = 0.0
+    min_noise_var_for_fk: float = 0.1
     ess_threshold: float = 1.0 / 3.0
     resample_strategy: Literal["systematic", "stratified", "multinomial"] = "systematic"
     # Direct-x0 / Hybrid physical potential parameters

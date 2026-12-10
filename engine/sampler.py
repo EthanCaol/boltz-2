@@ -405,11 +405,16 @@ class GuidedAtomDiffusionSampler:
 
                 # 6. Feynman-Kac SMC weight update & ESS-adaptive systematic resampling
                 if cfg.use_fk_resampling and (potential is not None or len(native_potentials) > 0):
-                    if noise_var > 0.0 and prev_had_guidance:
+                    fk_active_noise = noise_var >= float(cfg.min_noise_var_for_fk)
+                    if fk_active_noise and prev_had_guidance and float(cfg.fk_ll_weight) > 0.0:
                         mask_3d = atom_mask_1d[None, :, None]
                         ll_diff = (
-                            ((eps**2) - ((eps + prev_drift) ** 2)) * mask_3d
-                        ).sum(dim=(-1, -2)) / (2.0 * noise_var)
+                            float(cfg.fk_ll_weight)
+                            * (((eps**2) - ((eps + prev_drift) ** 2)) * mask_3d).sum(
+                                dim=(-1, -2)
+                            )
+                            / (2.0 * noise_var)
+                        )
                     else:
                         ll_diff = torch.zeros(P, device=device, dtype=torch.float32)
 
@@ -417,7 +422,7 @@ class GuidedAtomDiffusionSampler:
                         step_idx=step_idx,
                         energy=total_energy,
                         ll_difference=ll_diff,
-                        allow_resample=(noise_var > 0.0 and step_idx < T - 1),
+                        allow_resample=(fk_active_noise and step_idx < T - 1),
                         force_resample=False,
                     )
                     if fk_out.resampled:

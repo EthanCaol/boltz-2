@@ -279,3 +279,66 @@ def test_tds_backprop_direct_x0_and_hybrid_converge_to_target():
     assert abs(hyb_dist - target_beta) < 1.5, f"hybrid did not converge: {hyb_dist} vs {target_beta}"
     assert "ess_trace" in res_hyb.traces
     assert "cv_trace/dom_dist" in res_hyb.traces
+
+
+def test_fk_ll_weight_and_min_noise_var_guard():
+    feats, ref_coords = _make_synthetic_protein_ligand_feats(n_prot=10, n_lig_atoms=2, pad_atoms=4)
+    ctx = build_protein_context(feats, ref_coords=ref_coords)
+    cv = RMSDCollectiveVariable(name="rmsd_ss", structured_only=True)
+    pot = CompositePotential(
+        [WeightedCVTerm(cv=cv, potential_form=PotentialFormSpec(kind="harmonic", beta=3.0))]
+    )
+
+    # Very high min_noise_var_for_fk disables resampling at low-noise steps
+    mock_ad = MockAtomDiffusion(ref_coords, sigma_prior=3.0)
+    res_high_thresh = GuidedAtomDiffusionSampler(mock_ad).sample(
+        atom_mask=feats["atom_pad_mask"],
+        network_condition_kwargs={"feats": feats},
+        ctx=ctx,
+        potential=pot,
+        config=SteeringConfig(
+            mode="tds_backprop",
+            num_sampling_steps=15,
+            num_particles=4,
+            alpha=5.0,
+            gamma_mode="always_nonzero",
+            tstart=15,
+            tstop=0,
+            use_fk_resampling=True,
+            fk_lambda=2.0,
+            fk_ll_weight=0.0,
+            min_noise_var_for_fk=1e6,  # higher than every step's noise_var
+            ess_threshold=0.99,
+            micro_batch_size=2,
+            seed=42,
+        ),
+    )
+    assert len(res_high_thresh.traces["resample_steps"]) == 0
+    assert torch.isfinite(res_high_thresh.coords).all()
+
+    # With fk_ll_weight=1.0 and low min_noise_var_for_fk, Radon-Nikodym term stays finite
+    mock_ad2 = MockAtomDiffusion(ref_coords, sigma_prior=3.0)
+    res_rn = GuidedAtomDiffusionSampler(mock_ad2).sample(
+        atom_mask=feats["atom_pad_mask"],
+        network_condition_kwargs={"feats": feats},
+        ctx=ctx,
+        potential=pot,
+        config=SteeringConfig(
+            mode="tds_backprop",
+            num_sampling_steps=15,
+            num_particles=4,
+            alpha=5.0,
+            gamma_mode="always_nonzero",
+            tstart=15,
+            tstop=0,
+            use_fk_resampling=True,
+            fk_lambda=1.0,
+            fk_ll_weight=1.0,
+            min_noise_var_for_fk=0.1,
+            ess_threshold=1.0 / 3.0,
+            micro_batch_size=2,
+            seed=42,
+        ),
+    )
+    assert torch.isfinite(res_rn.coords).all()
+
