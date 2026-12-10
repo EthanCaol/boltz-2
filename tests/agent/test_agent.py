@@ -208,7 +208,26 @@ class _StubRunner:
 
     def score_confidence(self, cache, coords, offload_after: bool = False):  # noqa: ARG002
         P = coords.shape[0]
-        return {"plddt": torch.full((P, 14), 0.92), "iptm": torch.full((P,), 0.88)}
+        return {
+            "plddt": torch.full((P, 14), 0.92),
+            "complex_plddt": torch.linspace(0.88, 0.94, P),
+            "iptm": torch.full((P,), 0.88),
+        }
+
+    def score_affinity_for_cache(
+        self,
+        cache,  # noqa: ARG002
+        coords_list,
+        work_dir,  # noqa: ARG002
+        **kwargs,  # noqa: ARG002
+    ) -> list[dict[str, float]]:
+        return [
+            {
+                "affinity_probability_binary": round(0.50 + 0.08 * i, 4),
+                "affinity_pred_value": round(-0.40 - 0.25 * i, 4),
+            }
+            for i in range(len(coords_list))
+        ]
 
     def _set_stage_residency(self, stage: str) -> None:  # noqa: ARG002
         pass
@@ -263,3 +282,53 @@ def test_agent_closed_loop_with_sandbox_self_repair(tmp_path: Path):
     assert len(res.designed_cvs) == 1
     assert Path(res.working_memory_path).exists()
     assert Path(res.summary_path).exists()
+
+
+def test_agent_closed_loop_with_affinity_scoring(tmp_path: Path):
+    feats, ref_coords = _make_synthetic_protein_ligand_feats(n_prot=14, n_lig_atoms=3, pad_atoms=4)
+    ctx = build_protein_context(feats, ref_coords=ref_coords, lining_cutoff=6.0)
+    anatomy, anm_res = analyze_static_anatomy(ctx, target_id="MOCK_AFF", enrich_ctx=True)
+
+    cache = TrunkCache(
+        target_id="MOCK_AFF",
+        feats=feats,
+        s=torch.zeros(1),
+        z=torch.zeros(1),
+        s_inputs=torch.zeros(1),
+        pdistogram=torch.zeros(1),
+        diffusion_conditioning={},
+    )
+
+    stub_llm = _StubLLMClient()
+    agent = AdaptiveSamplingAgent(
+        runner=_StubRunner(),  # type: ignore[arg-type]
+        llm_client=stub_llm,  # type: ignore[arg-type]
+        loop_config=AgentLoopConfig(
+            max_rounds=2,
+            max_retries_per_round=2,
+            compute_confidence=True,
+            enable_affinity_scoring=True,
+            save_cifs=False,
+            custom_cv_root=str(tmp_path / "custom_cvs"),
+        ),
+    )
+
+    out_dir = tmp_path / "run_aff"
+    res = agent.run_on_prepared_target(
+        cache=cache,
+        ctx=ctx,
+        anatomy=anatomy,
+        anm_result=anm_res,
+        out_dir=out_dir,
+        target_id="MOCK_AFF",
+    )
+
+    assert res.static_anatomy.affinity_baseline is not None
+    assert "affinity_probability_binary" in res.static_anatomy.affinity_baseline
+    assert res.rounds[0].affinity_by_beta is not None
+    assert set(res.rounds[0].affinity_by_beta.keys()) == {"0.5", "1.5"}
+    assert (out_dir / "round_01" / "affinity_by_beta.json").exists()
+    rep_md = (out_dir / "round_01" / "ensemble_report.md").read_text(encoding="utf-8")
+    assert "Aff Prob" in rep_md and "Aff Val" in rep_md
+    # Round 2 prompt should receive the affinity-enriched report from Round 1
+    assert "Aff Prob" in stub_llm.calls[-1][-1]["content"]

@@ -213,8 +213,20 @@ class EnsembleDiagnosticReport:
         if self.target_achievement:
             lines.append("")
             lines.append("### Target Achievement & Quality per Beta")
-            lines.append("| Target β | Actual Mean ± Std | Achievement | Mean PC1 | Pass | pLDDT | ipTM | Openness |")
-            lines.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
+            has_affinity = any(
+                ("affinity_probability_binary" in c or "affinity_pred_value" in c)
+                for c in self.confidence_evolution.values()
+            )
+            if has_affinity:
+                lines.append(
+                    "| Target β | Actual Mean ± Std | Achievement | Mean PC1 | Pass | pLDDT | ipTM | Openness | Aff Prob | Aff Val |"
+                )
+                lines.append(
+                    "| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |"
+                )
+            else:
+                lines.append("| Target β | Actual Mean ± Std | Achievement | Mean PC1 | Pass | pLDDT | ipTM | Openness |")
+                lines.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
             pc1_by_b = self.pca_summary.get("by_beta", {})
             health_by_b = self.physical_health.get("by_beta", {})
             open_by_b = self.pocket_evolution.get("openness_by_beta", {})
@@ -230,10 +242,20 @@ class EnsembleDiagnosticReport:
                 ip_s = f"{ip_val:.3f}" if ip_val is not None else "N/A"
                 op_val = open_by_b.get(b_key)
                 op_s = f"{op_val:.2f}" if op_val is not None else "N/A"
-                lines.append(
-                    f"| `{b_key}` | `{info['mean']:.2f} ± {info['std']:.2f}` | "
-                    f"`{info['achievement_ratio']:.2f}` | `{pc1_s}` | `{pr_s}` | `{pl_s}` | `{ip_s}` | `{op_s}` |"
-                )
+                if has_affinity:
+                    ap_val = c_info.get("affinity_probability_binary")
+                    ap_s = f"{ap_val:.3f}" if ap_val is not None else "N/A"
+                    av_val = c_info.get("affinity_pred_value")
+                    av_s = f"{av_val:.3f}" if av_val is not None else "N/A"
+                    lines.append(
+                        f"| `{b_key}` | `{info['mean']:.2f} ± {info['std']:.2f}` | "
+                        f"`{info['achievement_ratio']:.2f}` | `{pc1_s}` | `{pr_s}` | `{pl_s}` | `{ip_s}` | `{op_s}` | `{ap_s}` | `{av_s}` |"
+                    )
+                else:
+                    lines.append(
+                        f"| `{b_key}` | `{info['mean']:.2f} ± {info['std']:.2f}` | "
+                        f"`{info['achievement_ratio']:.2f}` | `{pc1_s}` | `{pr_s}` | `{pl_s}` | `{ip_s}` | `{op_s}` |"
+                    )
 
         if self.pocket_evolution:
             lines.append("")

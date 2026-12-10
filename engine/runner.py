@@ -65,6 +65,7 @@ class TrunkCache:
     record: Optional[Record] = None
     structure: Optional[StructureV2] = None
     processed_dir: Optional[Path] = None
+    processed: Optional[BoltzProcessedInput] = None
     ref_plddt: Optional[Tensor] = None
 
     def to(self, device: torch.device) -> TrunkCache:
@@ -79,6 +80,7 @@ class TrunkCache:
             record=self.record,
             structure=self.structure,
             processed_dir=self.processed_dir,
+            processed=self.processed,
             ref_plddt=self.ref_plddt.to(device) if self.ref_plddt is not None else None,
         )
 
@@ -382,6 +384,7 @@ class Boltz2GuidedRunner:
             record=record,
             structure=structure,
             processed_dir=processed.targets_dir if processed is not None else None,
+            processed=processed,
         )
 
         # Free trunk modules immediately so diffusion has maximum VRAM headroom
@@ -687,6 +690,33 @@ class Boltz2GuidedRunner:
             encoding="utf-8",
         )
         return out_path
+
+    def score_affinity_for_cache(
+        self,
+        cache: TrunkCache,
+        coords_list: Sequence[Tensor],
+        work_dir: str | Path,
+        affinity_mw_correction: bool = False,
+        sampling_steps_affinity: int = 200,
+        diffusion_samples_affinity: int = 3,
+    ) -> list[dict[str, float]]:
+        """Unload ``boltz2_conf`` cleanly and score binding affinity on a batch of conformations."""
+        if cache.processed is None or cache.record is None:
+            msg = "TrunkCache.processed and TrunkCache.record are required for affinity scoring."
+            raise ValueError(msg)
+        self.unload_model()
+        return score_affinity_batch(
+            processed=cache.processed,
+            coords_list=coords_list,
+            record=cache.record,
+            work_dir=work_dir,
+            cache_dir=self.cache_dir,
+            device=str(self.device),
+            affinity_mw_correction=affinity_mw_correction,
+            sampling_steps_affinity=sampling_steps_affinity,
+            diffusion_samples_affinity=diffusion_samples_affinity,
+            use_kernels=self.use_kernels,
+        )
 
 
 def _ensure_record_affinity(

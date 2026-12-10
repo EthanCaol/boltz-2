@@ -20,6 +20,7 @@ from agent.prompts import (
     build_system_prompt,
 )
 from custom_cvs.store import CustomCVStore, DesignedCVRecord
+from engine.config import SamplingResult
 from engine.context import ProteinContext
 from engine.runner import Boltz2GuidedRunner, TrunkCache
 from knowledge.assembler import ContextAssembler
@@ -48,9 +49,39 @@ class AgentRoundSummary:
     rmsf_pocket_fraction: Optional[float] = None
     pc1_beta_spearman: Optional[float] = None
     diagnostic_flags: list[str] = field(default_factory=list)
+    affinity_by_beta: Optional[dict[str, dict[str, float]]] = None
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def _select_representative_per_beta(
+    results_by_beta: dict[float, SamplingResult],
+) -> tuple[list[float], list[Any]]:
+    """Pick one highest-quality conformation tensor `[M, 3]` per sorted beta for affinity scoring."""
+    betas_sorted: list[float] = []
+    coords_list: list[Any] = []
+    for beta_f, res in sorted(results_by_beta.items(), key=lambda kv: float(kv[0])):
+        P = int(res.coords.shape[0])
+        if P == 0:
+            continue
+        per_s = (res.filter_report or {}).get("per_sample", [])
+        passing_idxs = [i for i, item in enumerate(per_s) if item.get("passed", False)]
+        cand_idxs = passing_idxs if passing_idxs else list(range(P))
+
+        best_idx = cand_idxs[0]
+        if res.confidence:
+            score_tensor = res.confidence.get("complex_plddt")
+            if score_tensor is None:
+                score_tensor = res.confidence.get("confidence_score")
+            if score_tensor is not None:
+                scores = score_tensor.detach().cpu().float().reshape(-1).tolist()
+                if len(scores) >= P:
+                    best_idx = max(cand_idxs, key=lambda idx: float(scores[idx]))
+
+        betas_sorted.append(float(beta_f))
+        coords_list.append(res.coords[best_idx].detach().cpu())
+    return betas_sorted, coords_list
 
 
 @dataclass
@@ -255,6 +286,41 @@ class AdaptiveSamplingAgent:
             anatomy.to_markdown(), encoding="utf-8"
         )
 
+        # Optional baseline affinity scoring on the default reference prediction (protein-ligand only)
+        can_score_affinity = (
+            self.loop_config.enable_affinity_scoring
+            and ctx.lig_idx.numel() > 0
+            and hasattr(self.runner, "score_affinity_for_cache")
+            and (
+                (cache.processed is not None and cache.record is not None)
+                or type(self.runner).__name__ != "Boltz2GuidedRunner"
+            )
+        )
+        if can_score_affinity and anatomy.affinity_baseline is None and ctx.ref_coords is not None:
+            print("[agent] Scoring baseline binding affinity on default reference...", flush=True)
+            try:
+                base_aff = self.runner.score_affinity_for_cache(
+                    cache=cache,
+                    coords_list=[ctx.ref_coords.detach().cpu()],
+                    work_dir=out_root / "affinity_baseline",
+                    sampling_steps_affinity=self.loop_config.affinity_sampling_steps,
+                    diffusion_samples_affinity=self.loop_config.affinity_diffusion_samples,
+                )[0]
+                anatomy.affinity_baseline = {
+                    k: v
+                    for k, v in base_aff.items()
+                    if k in ("affinity_pred_value", "affinity_probability_binary")
+                }
+                (out_root / "static_anatomy.json").write_text(
+                    anatomy.to_json(indent=2), encoding="utf-8"
+                )
+                (out_root / "static_anatomy.md").write_text(
+                    anatomy.to_markdown(), encoding="utf-8"
+                )
+                print(f"[agent] Baseline affinity: {anatomy.affinity_baseline}", flush=True)
+            except Exception as exc:
+                print(f"[agent] Warning: baseline affinity scoring failed ({exc}); continuing without it.", flush=True)
+
         memory = WorkingMemory(target_id=tid)
         executor = ActionExecutor(
             runner=self.runner,
@@ -398,6 +464,44 @@ class AdaptiveSamplingAgent:
                 target_id=tid,
                 anm_result=anm_result,
             )
+
+            affinity_by_beta: Optional[dict[str, dict[str, float]]] = None
+            if can_score_affinity and exec_rec.results_by_beta:
+                betas_for_aff, coords_for_aff = _select_representative_per_beta(
+                    exec_rec.results_by_beta
+                )
+                if coords_for_aff:
+                    print(
+                        f"[agent] Round {round_idx}: scoring binding affinity for "
+                        f"{len(coords_for_aff)} representative beta conformation(s)...",
+                        flush=True,
+                    )
+                    try:
+                        aff_list = self.runner.score_affinity_for_cache(
+                            cache=cache,
+                            coords_list=coords_for_aff,
+                            work_dir=round_dir / "affinity_eval",
+                            sampling_steps_affinity=self.loop_config.affinity_sampling_steps,
+                            diffusion_samples_affinity=self.loop_config.affinity_diffusion_samples,
+                        )
+                        affinity_by_beta = {}
+                        for b_f, aff_dict in zip(betas_for_aff, aff_list):
+                            b_key = f"{b_f:g}"
+                            affinity_by_beta[b_key] = aff_dict
+                            entry = latest_ens.confidence_evolution.setdefault(b_key, {})
+                            for ak in ("affinity_pred_value", "affinity_probability_binary"):
+                                if ak in aff_dict:
+                                    entry[ak] = aff_dict[ak]
+                        (round_dir / "affinity_by_beta.json").write_text(
+                            json.dumps(affinity_by_beta, indent=2, ensure_ascii=False),
+                            encoding="utf-8",
+                        )
+                    except Exception as exc:
+                        print(
+                            f"[agent] Warning: Round {round_idx} affinity scoring failed ({exc}); continuing.",
+                            flush=True,
+                        )
+
             (round_dir / "ensemble_report.json").write_text(
                 latest_ens.to_json(indent=2), encoding="utf-8"
             )
@@ -422,18 +526,21 @@ class AdaptiveSamplingAgent:
             pass_rate = latest_ens.physical_health.get("pass_rate")
             pc1_mono = latest_ens.pca_summary.get("pc1_beta_spearman")
             if cv_rec is not None:
+                outcome_payload: dict[str, Any] = {
+                    "pass_rate": pass_rate,
+                    "rmsf_global_mean": latest_ens.rmsf_global_mean,
+                    "rmsf_pocket_fraction": latest_ens.rmsf_pocket_fraction,
+                    "pc1_beta_spearman": pc1_mono,
+                    "diagnostic_flags": list(latest_ens.diagnostic_flags),
+                    "pocket_evolution": latest_ens.pocket_evolution,
+                }
+                if affinity_by_beta:
+                    outcome_payload["affinity_by_beta"] = affinity_by_beta
                 self.cv_store.update_outcome(
                     target_id=tid,
                     round_idx=round_idx,
                     cv_name=cv_rec.cv_name,
-                    outcome_metrics={
-                        "pass_rate": pass_rate,
-                        "rmsf_global_mean": latest_ens.rmsf_global_mean,
-                        "rmsf_pocket_fraction": latest_ens.rmsf_pocket_fraction,
-                        "pc1_beta_spearman": pc1_mono,
-                        "diagnostic_flags": list(latest_ens.diagnostic_flags),
-                        "pocket_evolution": latest_ens.pocket_evolution,
-                    },
+                    outcome_metrics=outcome_payload,
                 )
 
             print(
@@ -459,6 +566,7 @@ class AdaptiveSamplingAgent:
                     rmsf_pocket_fraction=latest_ens.rmsf_pocket_fraction,
                     pc1_beta_spearman=pc1_mono,
                     diagnostic_flags=list(latest_ens.diagnostic_flags),
+                    affinity_by_beta=affinity_by_beta,
                 )
             )
 

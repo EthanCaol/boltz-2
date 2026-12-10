@@ -1,0 +1,224 @@
+[
+  {
+    "target_id": "P62593_aff",
+    "round_idx": 1,
+    "cv_name": "pocket_rim_gate_distance",
+    "file_path": "custom_cvs/P62593_aff/round_01_pocket_rim_gate_distance.py",
+    "description": "Signed mean CB-CB separation (Angstrom) over the eight 6-9 A active-site rim contacts of P62593 that delimit the buried pocket mouth; measures the pocket-gate opening/closing coordinate directly, starting at 0.0 for the default prediction. SE(3)-invariant (internal distances only) and localized to the 16 gate CB atoms.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:38:44Z",
+    "rationale": {
+      "diagnosis": "P62593 (263 aa, 57% structured, single PAE domain) has a deeply buried, closed active-site pocket: ray-cast burial=0.81, openness=0.19, median_hit=4.74 A, lining_Rg=7.39 A, SASA=516 A^2, with 14 residues in the 0-5 A shell (191/192/195/196/210/211/218/219/220/236/237/249/252/253). The critical CB-CB pairs spanning this rim all sit in a narrow 6.1-7.3 A band ((192,220)=6.09, (249,253)=6.25, (236,252)=6.50, (211,218)=6.58, (211,220)=6.82, (218,252)=6.93, (220,252)=7.29, (218,237)=7.33 A), i.e. the cleft mouth is pinched shut around the ligand. ANM top modes are domain_hinge (w=0.29) and two cavity_breathing modes (w=0.27, 0.19) whose hotspots (62-91, 201-203, 242-251) coincide exactly with these pocket-rim segments. Affinity is weak/marginal (affinity_pred_value=1.684 ~ 48 uM, affinity_probability_binary=0.254) despite high confidence (pLDDT=0.954, ipTM=0.884), consistent with the default prediction sitting in a mis-complementary gate state.",
+      "hypothesis": "Because the protein is a single PAE domain, isotropic global RMSD would dissipate motion into surface loops (C=112 of 263 residues are coil) and clamp the two rim sub-lobes together. Instead the physically correct collective coordinate is the active-site rim gating coordinate: the mean CB-CB separation across the eight 6-9 A rim contacts that delimit the pocket mouth. Widening those contacts corresponds to the ANM cavity_breathing/domain_hinge opening of the Omega-loop / 237-250 rim arm away from the 191-220 wall; narrowing them corresponds to a tighter, more complementary closed gate. A signed mean-distance CV in Angstroms, referenced to the default prediction (starts exactly at 0.0), is SE(3)-invariant, concentrates force only on the 16 CB atoms of the gate, and leaves secondary structure and the rest of the scaffold free under Boltz-2 native physical potentials.",
+      "expected_effect": "Bidirectional beta sweep [-1.8, -0.9, +0.9, +1.8] A will separate particles into an opening branch and a closing branch. Success expected as: (1) at least one branch shifts the mean rim CB-CB distance by >0.7 A with an accompanying increase in pocket SASA (>516 A^2 for the open branch) and ray-cast openness >0.19; (2) RMSF localizes to the 62-91 and 236-253 hotspots rather than to terminal/surface coils; (3) complex pLDDT stays >0.90 with physical pass rate >80% (hybrid VDW/chiral terms + tstop=6 unguided refinement steps); (4) at least one beta state should preserve or improve affinity_probability_binary (>=0.25) and ipTM (>=0.88) relative to the 0.254/0.884 baseline, identifying the productive gate direction for Round 2."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.8,
+      -0.9,
+      0.9,
+      1.8
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 20,
+      "num_sampling_steps": 40,
+      "num_particles": 4,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 6
+    },
+    "validation_report": {
+      "name": "pocket_rim_gate_distance",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 3.898163999110693,
+      "grad_norm": 0.7692399024963379,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 4.76837158203125e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.334,
+      "rmsf_pocket_fraction": 0.3849,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.389,
+        "lining_rg_by_beta": {
+          "-1.8": 7.45,
+          "-0.9": 7.479,
+          "0.9": 9.101,
+          "1.8": 7.997
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.8": 2.998,
+          "-0.9": 2.571,
+          "0.9": 5.285,
+          "1.8": 3.102
+        },
+        "openness_by_beta": {
+          "-1.8": 0.16,
+          "-0.9": 0.152,
+          "0.9": 0.227,
+          "1.8": 0.145
+        }
+      },
+      "affinity_by_beta": {
+        "-1.8": {
+          "affinity_pred_value": 1.7776,
+          "affinity_probability_binary": 0.2527,
+          "affinity_pred_value1": 2.4116,
+          "affinity_probability_binary1": 0.0969,
+          "affinity_pred_value2": 1.1437,
+          "affinity_probability_binary2": 0.4085
+        },
+        "-0.9": {
+          "affinity_pred_value": 1.6776,
+          "affinity_probability_binary": 0.2582,
+          "affinity_pred_value1": 2.3212,
+          "affinity_probability_binary1": 0.0976,
+          "affinity_pred_value2": 1.034,
+          "affinity_probability_binary2": 0.4189
+        },
+        "0.9": {
+          "affinity_pred_value": 1.74,
+          "affinity_probability_binary": 0.2617,
+          "affinity_pred_value1": 2.4464,
+          "affinity_probability_binary1": 0.0927,
+          "affinity_pred_value2": 1.0336,
+          "affinity_probability_binary2": 0.4306
+        },
+        "1.8": {
+          "affinity_pred_value": 1.7382,
+          "affinity_probability_binary": 0.2493,
+          "affinity_pred_value1": 2.3739,
+          "affinity_probability_binary1": 0.1016,
+          "affinity_pred_value2": 1.1025,
+          "affinity_probability_binary2": 0.3969
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P62593_aff",
+    "round_idx": 2,
+    "cv_name": "pocket_lid_wall_caliper",
+    "file_path": "custom_cvs/P62593_aff/round_02_pocket_lid_wall_caliper.py",
+    "description": "Signed change (Angstrom) in the centroid-centroid distance between the mobile 191-203 pocket lid (13 CB atoms) and the rigid 210-253 active-site wall (10 CB atoms). Measures the cavity-breathing / mouth-opening caliper of the buried P62593 pocket; SE(3)-invariant (internal distance only), starts at 0.0 for the default Boltz-2 prediction.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:46:21Z",
+    "rationale": {
+      "diagnosis": "Round 1 (custom `pocket_rim_gate_distance`, α=20, always_nonzero, [40,6]) was physically clean (pass 1.00, clash 0.00, pLDDT 0.95-0.96) and produced a perfectly monotonic PC1 (ρ=1.00, 41.8% variance), so the steering machinery works. However the action was flagged `under_achieved_beta`: targets ±1.8 Å were only reached at 0.55 and 0.29 of nominal, and the pocket response was non-monotonic (lining_Rg 7.45→7.48→9.10→8.00; openness 0.16→0.15→0.23→0.15; ligand COM displacement 3.0/2.6/5.3/3.1 Å). Root cause: the round-1 CV averaged CB-CB distances over eight specific rim pairs (192-220, 211-218, 249-253, 236-252...), which the anatomy report shows are 6.1-7.3 Å cross-strand/cross-helix contacts inside the beta-sheet wall that scaffolds this buried pocket (burial 0.81, SASA 516 Å²). Those pairs are effectively rigid, so the CV had almost no lever arm and its gradient was absorbed by local side-chain wobble instead of a coherent mouth-opening motion. Meanwhile the mobile elements identified by both ANM (modes 2-3, `cavity_breathing`, hotspots 201-203, 71-77, 85-91) and RMSF (191-203, peak 3.41 Å, only 4.0 Å from ligand; 243-254, 0.91 Å, 3.9 Å from ligand) were not directly coupled into the CV.",
+      "hypothesis": "P62593 is a single alpha/beta domain whose buried active-site cavity is capped by the flexible 191-203 lid (coil/helix, 4.0 Å from the ligand) opposite the rigid strand/helix wall formed by 210-211, 218-220, 236-237, 249-253 (the 6-7 Å cross-strand pairs that resisted round-1 steering). The functionally relevant collective coordinate is therefore not individual wall-pair separations but the CLAPPER/cantilever opening of the lid relative to that wall, i.e. the centroid-centroid caliper between the 191-203 lid and the 210-253 wall. Because it is a lever arm across the full lid rather than a sum of already-locked contacts, the same putative hinge motion produces a much larger metric change per unit conformational strain, so the CV should track the target beta far better while keeping the beta-sheet wall intact. This is the cavity-breathing/domain-hinge direction that round 1 failed to engage, and it should remodel the pocket mouth without global unfolding.",
+      "expected_effect": "With α raised to 35 (PB04: overcome per-atom gradient dilution on a 263-residue protein), γ=always_nonzero, tstop=4 and hybrid native physical/contact potentials, CV achievement ratio should climb from 0.29-0.55 to >=0.70 for targets of magnitude 0.75-1.5 Å. Expect pocket lining_Rg to increase monotonically with positive beta (>=8.2-8.8 Å at β=+1.5 vs 7.39 Å reference) and to decrease for negative beta, openness to reach 0.25-0.32 in the opening branch (vs 0.19 reference) with ligand COM staying in the mouth (displacement 1-4 Å, no ejection), RMSF to concentrate on 191-203 and 236-254 while core beta-sheet RMSF stays <=0.5 Å, pLDDT >=0.94 and physical pass_rate 1.00, PC1 fraction >=50% with beta-monotonicity 1.0, and Aff Prob maintained >=0.24-0.27 (no loss of binding competence) in the opened states."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.5,
+      -0.75,
+      0.75,
+      1.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 35,
+      "num_sampling_steps": 40,
+      "num_particles": 4,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "pocket_lid_wall_caliper",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 16.43615899956785,
+      "grad_norm": 0.594849705696106,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 9.5367431640625e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.303,
+      "rmsf_pocket_fraction": 0.3802,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.389,
+        "lining_rg_by_beta": {
+          "-1.5": 8.169,
+          "-0.75": 8.04,
+          "0.75": 9.595,
+          "1.5": 9.623
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.5": 3.759,
+          "-0.75": 3.15,
+          "0.75": 6.183,
+          "1.5": 6.225
+        },
+        "openness_by_beta": {
+          "-1.5": 0.207,
+          "-0.75": 0.25,
+          "0.75": 0.223,
+          "1.5": 0.227
+        }
+      },
+      "affinity_by_beta": {
+        "-1.5": {
+          "affinity_pred_value": 1.7425,
+          "affinity_probability_binary": 0.2554,
+          "affinity_pred_value1": 2.4691,
+          "affinity_probability_binary1": 0.0881,
+          "affinity_pred_value2": 1.0158,
+          "affinity_probability_binary2": 0.4226
+        },
+        "-0.75": {
+          "affinity_pred_value": 1.7548,
+          "affinity_probability_binary": 0.2269,
+          "affinity_pred_value1": 2.4701,
+          "affinity_probability_binary1": 0.0792,
+          "affinity_pred_value2": 1.0395,
+          "affinity_probability_binary2": 0.3745
+        },
+        "0.75": {
+          "affinity_pred_value": 1.8832,
+          "affinity_probability_binary": 0.2289,
+          "affinity_pred_value1": 2.4501,
+          "affinity_probability_binary1": 0.0988,
+          "affinity_pred_value2": 1.3162,
+          "affinity_probability_binary2": 0.359
+        },
+        "1.5": {
+          "affinity_pred_value": 1.892,
+          "affinity_probability_binary": 0.214,
+          "affinity_pred_value1": 2.4082,
+          "affinity_probability_binary1": 0.0798,
+          "affinity_pred_value2": 1.3757,
+          "affinity_probability_binary2": 0.3481
+        }
+      }
+    }
+  }
+]

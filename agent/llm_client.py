@@ -142,6 +142,17 @@ class OpenAICompatibleLLMClient:
                     time.sleep(retry_delays[http_try])
                     continue
                 resp.raise_for_status()
+                data = resp.json()
+                finish_reason = (data.get("choices") or [{}])[0].get("finish_reason")
+                if finish_reason == "length" and http_try < len(retry_delays):
+                    # Reasoning tokens hit max_tokens ceiling: step down reasoning_effort and retry cleanly
+                    if payload.get("reasoning_effort") == "high":
+                        payload["reasoning_effort"] = "medium"
+                    elif payload.get("reasoning_effort") == "medium":
+                        payload["reasoning_effort"] = "low"
+                    else:
+                        payload.pop("reasoning_effort", None)
+                    continue
                 break
             except requests.RequestException as exc:
                 last_exc = exc

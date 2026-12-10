@@ -27,6 +27,9 @@ from engine.runner import Boltz2GuidedRunner
 @click.option("--micro_batch_size", type=int, default=2, show_default=True)
 @click.option("--recycling_steps", type=int, default=3, show_default=True)
 @click.option("--use_msa_server", is_flag=True, default=False)
+@click.option("--score_affinity", is_flag=True, default=False, help="Enable serial boltz2_aff.ckpt affinity scoring per beta on protein-ligand complexes.")
+@click.option("--affinity_sampling_steps", type=int, default=200, show_default=True)
+@click.option("--affinity_diffusion_samples", type=int, default=3, show_default=True)
 @click.option("--no_kernels", is_flag=True, default=False)
 @click.option("--seed", type=int, default=42, show_default=True)
 def main(
@@ -44,6 +47,9 @@ def main(
     micro_batch_size: int,
     recycling_steps: int,
     use_msa_server: bool,
+    score_affinity: bool,
+    affinity_sampling_steps: int,
+    affinity_diffusion_samples: int,
     no_kernels: bool,
     seed: int,
 ) -> None:
@@ -59,6 +65,9 @@ def main(
         default_sampling_steps=sampling_steps,
         default_num_particles=num_particles,
         default_micro_batch_size=micro_batch_size,
+        enable_affinity_scoring=score_affinity,
+        affinity_sampling_steps=affinity_sampling_steps,
+        affinity_diffusion_samples=affinity_diffusion_samples,
         custom_cv_root=custom_cv_root,
         seed=seed,
     )

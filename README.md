@@ -18,7 +18,7 @@ boltz-2/
 ├── custom_cvs/              # LLM 针对各蛋白独立设计的可微集合变量源码仓库（按 <target_id>/round_XX_*.py 归档）
 ├── agent/                   # OpenAI/DeepSeek 兼容 LLM 编排主循环（诊断 → 设计 CV → 沙盒自愈 → 采样 → 迭代）
 ├── benchmarks/              # 独立事后评估与对比基准（全局/核壳口袋 RMSD、距离矩阵 PCA、基线公平对比）
-└── tests/                   # 各模块单元测试（35 项 CPU 自动化测试）与上游回归测试
+└── tests/                   # 各模块单元测试（38 项 CPU 自动化测试）与上游回归测试
 ```
 
 ---
@@ -38,7 +38,7 @@ boltz-2/
   - **集体 ANM 过滤**：自动降权末端/单点尖峰伪模态（`collectivity < 0.05`），使真正的集体空腔呼吸与结构域铰链模态上浮，并注入 `ctx.anm_modes` 与 `ctx.geometric_lobes`；
   - 配体周围 `0–5 / 5–10 / 10–15 Å` 多圈层画像（含精确内壁残基号）、Fibonacci 球面射线投射（`ray_cast`）、纯 NumPy Shrake-Rupley SASA 与临界 `6–9 Å` `Cβ-Cβ` 对；**无配体纯 Apo 蛋白自动启用 `detect_apo_cavities()` 三维网格 + 32 射线包埋度聚类空腔探测**（~0.7s 检出 Top-3 潜在结合腔并自动回填 `ctx.lining_idx`）。
 - **系综诊断**（`perception/ensemble.py`、`perception/report.py`）：
-  - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS、口袋演化，以及**逐 $\beta$ 细粒度诊断表**（每个 $\beta$ 对应的通过率、`complex_plddt`、`ligand_iptm`/`iptm` 与射线投射口袋开放度 `openness_by_beta`），方便 LLM 在次轮精准聚焦高质量构象分支。
+  - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS、口袋演化，以及**逐 $\beta$ 细粒度诊断表**（每个 $\beta$ 对应的通过率、`complex_plddt`、`ligand_iptm`/`iptm`、射线投射口袋开放度 `openness_by_beta`，开启 `--score_affinity` 时自动扩展 `Aff Prob` 与 `Aff Val` 亲和力演化列），方便 LLM 在次轮精准聚焦高质量构象分支。
 - **温和 SMC 权重截断**（`engine/smc.py`、`engine/config.py`）：新增 `fk_log_g_clip`（默认 `2.5`）对去中心化 `log_G` 增量做对称截断，消除高噪声早期步能量尖峰引起的 `min_ess≈1.0` 单分支克隆退化，同时严格保持粒子排序。
 
 ### 3. 安全沙盒与 LLM 闭环编排（`actions/` + `knowledge/` + `agent/`）
@@ -49,8 +49,9 @@ boltz-2/
   4. 单步延迟与参考态 `ref_cv_value` 自动计算。
 - **引导窗口与参数校验**（`actions/validator.py`）：校验强制 `Rationale`、超参安全范围、有效引导窗口宽度（`tstart - tstop >= 5`）及 `beta_values` 与势能形式一致性。
 - **LLM 闭环与自愈重试**（`agent/llm_client.py`、`agent/orchestrator.py`、`agent/prompts.py`）：
-  - 默认兼容本地 OpenAI 网关（如 `http://127.0.0.1:3425/v1`，自动绕过本地 `HTTP_PROXY`，宽容解析 Tool Calling JSON，支持字符串布尔安全解析、`429/5xx` 传输层指数退避重试与高负载自动降档，以及次轮异常时的已完成轮次优雅保留）；
-  - 校验/沙盒报错自动回喂 LLM 修正；首轮隐藏 `stop` 字段并内置无泄漏**双向探索原则**（同时扫闭合与张开 `beta_values`）。
+  - 默认兼容本地 OpenAI 网关（如 `http://127.0.0.1:3425/v1`，自动绕过本地 `HTTP_PROXY`，宽容解析 Tool Calling JSON，支持字符串布尔安全解析、`429/5xx` 传输层指数退避重试、推理模型 `max_tokens=16384` 与 `finish_reason == "length"` 自动降档防截断，以及次轮异常时的已完成轮次优雅保留）；
+  - 校验/沙盒报错自动回喂 LLM 修正；首轮隐藏 `stop` 字段并内置无泄漏**双向探索原则**（同时扫闭合与张开 `beta_values`）；
+  - **可选结合亲和力闭环反馈（`--score_affinity`）**：针对蛋白-配体复合物，首轮前自动计算默认态 `affinity_baseline`，每轮结束按各 $\beta$ 挑选最优通过过滤的代表构象，经 `runner.score_affinity_for_cache()` 安全卸载结构模型并单次加载 `boltz2_aff.ckpt` 串行打分，将 `Aff Prob` / `Aff Val` 直接注入次轮提示词指导构象筛选。
 
 - **独立事后评测与批量基准套件（`benchmarks/`）**
   - [benchmarks/plotting.py](benchmarks/plotting.py)：全局 Cα RMSD 散点图与距离矩阵 2D PCA 图（内置 mmCIF `auth_asym_id`/`label_asym_id` 错位自动序列校准）；
@@ -61,7 +62,7 @@ boltz-2/
 
 ## 阶段性实测结果（RTX 4070 Ti SUPER 16 GB，完全零泄漏推理）
 
-- **自动化测试**：`37/37` 项单元测试全部通过（CPU 3.5s）。
+- **自动化测试**：`38/38` 项单元测试全部通过（CPU 3.6s）。
 - **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
   - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
 - **5 蛋白多元隐秘口袋零泄漏基准榜单（同 `TrunkCache` 对比：无引导 vs 默认 RMSD vs 参考 `lining_contact` vs LLM 自主 CV）**：
@@ -76,9 +77,9 @@ boltz-2/
 
 > **核心结论**：在全部 **5/5** 个跨架构体系上，零泄漏 LLM Agent 自主设计的蛋白专属可微 CV 均在目标构象发现能力或物理质量上稳定优于固定启发式 `lining_contact`，其中双叶裂隙（`P19491`、`P0AEX9`）、单域变构口袋（`P62593`）与三域大尺度开合（`P69441`）尤为显著。
 
-- **Binding Affinity 串行显存切换 GPU 验收（`engine.score_affinity_batch`）**：
-  - 在 `P62593`（TEM-1 + `CBT`）上卸载 `boltz2_conf` 后单次加载 `boltz2_aff.ckpt` 串行评估 3 个构象仅耗时 **`39.1 s`**，峰值显存 **`7,050 MB`**（16 GB GPU 无压力，退出自动释放显存）；
-  - `affinity_probability_binary` 准确区分默认 Holo 态（`0.2648`）> LLM 闭合 Apo 态（`0.2518`）> 过度张开态（`0.2416`）。
+- **Binding Affinity 闭环反馈 GPU 实测（`P62593_aff`，`--score_affinity` 全自动 2 轮）**：
+  - 基线态默认亲和力 `Aff Prob=0.254`（`Aff Val=1.684`）；第 1 轮 LLM 设计 [round_01_pocket_rim_gate_distance.py](custom_cvs/P62593_aff/round_01_pocket_rim_gate_distance.py) 达到 **`100%` 物理通过率**、`PC1_beta_monotonicity=1.0`，并在事后评估中将 TEM-1 Apo 发现精度刷新至全局 **`0.230 Å`**、核壳口袋 **`0.272 Å`**（领先固定 `lining_contact` 的 `0.841 Å` 达 **3.1×**）；
+  - 第 2 轮 LLM 结合各 $\beta$ 亲和力演化与 `under_achieved_beta` 诊断，自主升级为盖板-侧壁卡尺 [round_02_pocket_lid_wall_caliper.py](custom_cvs/P62593_aff/round_02_pocket_lid_wall_caliper.py)，全 $\beta$ 达成率提升至 **`0.97–1.01`**、`PC1=69.4%`、`pass_rate=100%`，且 `Aff Prob` 清晰区分高亲和力 Holo 态（`β=-1.5: 0.255, ipTM=0.923`）与过度扩张态（`β=+1.5: 0.214`）。
 - **纯 Apo（无配体）端到端闭环验收（`P62593_apo`，纯序列 `1jwp.fasta`）**：
   - `detect_apo_cavities()` 在无配体条件下自动检出 376 Å³ 包埋空腔并回填 `ctx.lining_idx`；LLM 两轮均零重试通过沙盒，[round_01_rim_gate_aperture.py](custom_cvs/P62593_apo/round_01_rim_gate_aperture.py) 与 [round_02_hinge_gate_aperture_v2.py](custom_cvs/P62593_apo/round_02_hinge_gate_aperture_v2.py) 均达 **`100%` 物理通过率**、`PC1_beta_spearman=1.0` 且零 SMC 退化（同时观察到无配体高置信 Apo 态能垒极高，需更大梯度上限 `grad_clip_norm` 与 `alpha` 才能大幅撬开纯 Apo 疏水螺旋）。
 
@@ -126,9 +127,9 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **自动 `score_affinity_batch()` 闭环反馈**：在 `agent/orchestrator.py` 增加可选亲和力打分开关，将各 $\beta$ 代表构象的亲和力演化直接写入 `EnsembleDiagnosticReport` 指导次轮调优。
-2. **纯 Apo 高能垒隐秘口袋撬开策略**：针对纯 Apo 高置信蛋白（如 `1jwp.fasta` `pLDDT=0.98`），结合放宽 `grad_clip_norm`、多轮接力采样（`relay_ref_cif`）与跨蛋白 `CaseBase` 自动经验沉淀，进一步提升无配体盲开隐秘口袋的幅度。
-3. **动态 `native_knobs.method` 切换**：支持 Agent 切换 X-ray / NMR / MD 条件时自动触发轻量 `TrunkCache` 重建。
+1. **动态 `native_knobs.method` 切换与跨蛋白 `CaseBase` 自动经验沉淀**：支持 Agent 切换 X-ray / NMR / MD 条件时自动按方法缓存重建 `TrunkCache`；自动将高质量轮次（`pass_rate >= 0.85`、`PC1_beta_spearman >= 0.80`、无崩塌标志）蒸馏沉淀至持久化 `CaseBase`。
+2. **多轮接力采样（`relay_ref_cif`）与纯 Apo 高能垒隐秘口袋撬开策略**：将各 $\beta$ 最优 `.cif` 路径暴露给工作记忆并放宽僵硬 Apo 体系的 `grad_clip_norm` 指导，在纯 Apo `P62593_apo` 与三域 `P69441` 上验证多轮接力效果。
+3. **扩大零泄漏评测覆盖面**：扩展隐秘口袋基准至 8+ 个体系，并延伸验证 `membranetransporters` / `foldswitching` 等跨构象家族。
 
 ---
 

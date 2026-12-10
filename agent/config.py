@@ -14,7 +14,7 @@ class LLMConfig:
     api_key: str = "magpie"
     model: str = "group/deepseek-flash"
     temperature: float = 0.3
-    max_tokens: int = 8192
+    max_tokens: int = 16384
     timeout_sec: float = 180.0
     reasoning_effort: Optional[str] = "high"
 
@@ -33,6 +33,9 @@ class AgentLoopConfig:
     default_num_particles: int = 5
     default_micro_batch_size: int = 2
     compute_confidence: bool = True
+    enable_affinity_scoring: bool = False
+    affinity_sampling_steps: int = 200
+    affinity_diffusion_samples: int = 3
     save_cifs: bool = True
     custom_cv_root: str = "custom_cvs"
     encourage_custom_cv: bool = True
