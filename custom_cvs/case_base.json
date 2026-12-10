@@ -148,5 +148,43 @@
       "Tempered SMC (fk_log_g_clip=2.5, fk_ll_weight=0) avoided particle collapse.",
       "Bilobal architecture responded cleanly to directional inter-lobe steering without a global H/E RMSD lock."
     ]
+  },
+  {
+    "case_id": "P62593_apo_v2_custom_cv",
+    "protein_name": "P62593_apo_v2 (263 aa, domain_hinge)",
+    "fingerprint": {
+      "num_residues": 263,
+      "has_ligand": false,
+      "structured_fraction": 0.5551,
+      "num_domains": 1,
+      "ligand_at_interface": false,
+      "pocket_burial_fraction": 0.6602,
+      "anm_top_collectivity": 0.4546,
+      "dominant_motion_class": "domain_hinge"
+    },
+    "effective_strategy": {
+      "mode": "hybrid",
+      "cv_kind": "custom_cv",
+      "cv_design_pattern": "SE(3)-invariant signed per-residue RMS amplitude (Å) of the aligned Cα displacement projected onto ANM Mode 2 (domain_hinge, collectivity 0.54). Couples the entire moving domain ra",
+      "alpha": 70,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 3,
+      "fk_lambda": 1,
+      "fk_ll_weight": 0,
+      "fk_log_g_clip": 2.5,
+      "native_method": "solution nmr",
+      "beta_values": [
+        -2.0,
+        -1.0,
+        1.0,
+        2.0
+      ]
+    },
+    "outcome_summary": "pass_rate=0.85, global_RMSF=1.61 A, PC1=70.7% (Spearman=1.00).",
+    "key_lessons": [
+      "Because the observed PC1 aligns best with ANM Mode 2 (domain_hinge, collectivity 0.54, hotspots 82-91/242-247/9-16), the functional coordinate is a coherent full-domain hinge, not a two-centroid lever. I will replace the",
+      "Tempered SMC (fk_log_g_clip=2.5, fk_ll_weight=0) avoided particle collapse."
+    ]
   }
 ]

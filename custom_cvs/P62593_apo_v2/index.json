@@ -1,0 +1,213 @@
+[
+  {
+    "target_id": "P62593_apo_v2",
+    "round_idx": 1,
+    "cv_name": "inter_jaw_cavity_breathing_distance",
+    "file_path": "custom_cvs/P62593_apo_v2/round_01_inter_jaw_cavity_breathing_distance.py",
+    "description": "SE(3)-invariant signed change of the centroid-Cβ distance between the two opposed pocket-wall jaws (JawA=res 62-91 breathing hotspot; JawB=res 191-249 lining+hinge hotspot). Positive = cavity opening (walls separate), negative = cavity closure. Directly encodes the ANM cavity_breathing coordinate of this single-domain enzyme.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T10:51:41Z",
+    "rationale": {
+      "diagnosis": "P62593_apo_v2 is a single-domain, 263-residue globular enzyme with very high confidence (pLDDT=0.981, PAE=1.99) and a partially-open apo cavity (burial=0.66, openness=0.34, SASA=771 Å², Rg=8.86 Å, vol≈296 Å³) lined by residues 45/79/80/104/105/107/141/142/145/191/194/210-218/245-249. ANM dominant class is domain_hinge but Modes 1 & 3 are cavity_breathing with hotspots concentrated in two spatially-opposed clusters: a 62-91 wall (67-80, 71-76, 85-91) and a 201-249 wall (201-203, 242-247). All 'critical' CB-CB contacts are tight (6.2-6.8 Å), i.e. the pocket is a narrow ~7 Å cleft whose physiology is its breathing (open/close) motion rather than a full rigid-body domain hinge.",
+      "hypothesis": "Because there is only one folded domain and the low-frequency modes are pocket-breathing, the biologically relevant alternative conformation is a cavity breathing transition = relative separation/closure of the two opposed pocket-wall jaws (JawA≈res 62-91, JawB≈res 191-249). A signed inter-jaw centroid-distance CV built from Cβ atoms will drive this collective coordinate directly and isotropically-free (SE(3)-invariant via internal distance), coupling the full moving walls (per PB02) without wasting force on surface loops or locking the pocket with a global RMSD guard.",
+      "expected_effect": "Pocket geometry responds monotonically: inter-jaw distance shifts ±1.25–2.5 Å, cavity 1 SASA/volume increases on + beta (opening) and decreases on - beta (closure). RMSF concentrates on the 62-91 and 201-249 jaw residues, PC1 captures the breathing coordinate, and hybrid native potentials keep physical pass_rate high (>=0.8) with no stereochemical collapse."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.5,
+      -1.25,
+      1.25,
+      2.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 35,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "inter_jaw_cavity_breathing_distance",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 53.90908400295302,
+      "grad_norm": 0.4203471541404724,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 1.9073486328125e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.221,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.549,
+        "lining_rg_by_beta": {
+          "-2.5": 8.426,
+          "-1.25": 8.484,
+          "1.25": 8.58,
+          "2.5": 8.685
+        },
+        "openness_by_beta": {
+          "-2.5": 0.228,
+          "-1.25": 0.237,
+          "1.25": 0.247,
+          "2.5": 0.259
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P62593_apo_v2",
+    "round_idx": 2,
+    "cv_name": "anm_mode2_hinge_amplitude",
+    "file_path": "custom_cvs/P62593_apo_v2/round_02_anm_mode2_hinge_amplitude.py",
+    "description": "SE(3)-invariant signed per-residue RMS amplitude (Å) of the aligned Cα displacement projected onto ANM Mode 2 (domain_hinge, collectivity 0.54). Couples the entire moving domain rather than two centroids, giving a large coherent per-atom gradient. Falls back to the round-1 inter-jaw CB centroid distance change if ANM modes are unavailable.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T10:53:55Z",
+    "rationale": {
+      "diagnosis": "Round 1's custom inter-jaw centroid-CB distance CV produced impeccable physics (pass_rate=1.00, clash=0.00, break=0.00) and perfectly monotonic PCA (PC1=48%, Spearman=1.00, best ANM overlap cos=0.674 with Mode 2=domain_hinge), but it badly UNDER-ACHIEVED its own beta targets: ±2.5 Å requested -> only ±0.45/-0.46 Å actual (achievement ≈0.18–0.21), and global Cα RMSF stayed at 0.22 Å. So the direction of the collective coordinate is correct, but the magnitude of real conformational change is ~5x too small. Root cause: a centroid-to-centroid distance concentrates its gradient onto just two ~30-residue jaw midpoints (O(1/n) per atom), leaving most of the moving domain unconstrained and diluting gradient through a very stiff single-domain prior (pLDDT 0.981, PDE 0.29).",
+      "hypothesis": "Because the observed PC1 aligns best with ANM Mode 2 (domain_hinge, collectivity 0.54, hotspots 82-91/242-247/9-16), the functional coordinate is a coherent full-domain hinge, not a two-centroid lever. I will replace the diluted centroid-distance CV with a signed, RMS-normalized PROJECTION of the rigidly-aligned Cα displacement onto ANM Mode 2. This couples every residue of the moving domain with a coherent per-atom weight and, after /sqrt(N) normalization, reports the per-residue RMS amplitude in Å along the hinge, giving a much larger O(1)-per-mode response for the same structural effort. Combined with softening the experimental-method prior (method='solution nmr' to reduce X-ray-like rigidity), raising alpha 35->70, always_nonzero gamma with tstop=3, and grad_clip_norm=12 (not choking the strong push), the ensemble should traverse a genuinely larger hinge/pocket-remodeling excursion while hybrid physical potentials preserve stereochemistry.",
+      "expected_effect": "Target achievement ratio should climb from ~0.20 to >=0.4–0.6 (actual |CV| >=0.8–1.2 Å RMS along Mode 2), global Cα RMSF should rise from 0.22 Å to >=0.5–0.9 Å localized to hinge hotspots 82-91/242-247 and the cavity-lining jaws (62-91, 191-249), pocket lining_Rg should shift by >0.3 Å between beta extremes, while keeping pass_rate >=0.85, clash_rate ~0, and PC1_beta monotonicity (Spearman >=0.9)."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.0,
+      -1.0,
+      1.0,
+      2.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 70,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 3
+    },
+    "validation_report": {
+      "name": "anm_mode2_hinge_amplitude",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 21.853310005099047,
+      "grad_norm": 0.08720415830612183,
+      "ref_cv_value": 7.662785037609865e-07,
+      "se3_max_diff": 2.3958273231983185e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.85,
+      "rmsf_global_mean": 1.613,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.549,
+        "lining_rg_by_beta": {
+          "-2": 9.863,
+          "-1": 9.329,
+          "1": 8.31,
+          "2": 7.934
+        },
+        "openness_by_beta": {
+          "-2": 0.303,
+          "-1": 0.262,
+          "1": 0.128,
+          "2": 0.041
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P62593_apo_v2",
+    "round_idx": 3,
+    "cv_name": "pocket_lining_cb_closure",
+    "file_path": "custom_cvs/P62593_apo_v2/round_03_pocket_lining_cb_closure.py",
+    "description": "SE(3)-invariant signed change of the mean CB-CB distance across the 8 critical opposing-jaw pocket-lining pairs (104-191, 245-249, 191-210, 79-107, 211-218, 45-210, 105-211, 212-245). Negative = cavity closure, positive = cavity opening. Encodes active-site cleft volume with a strong, pocket-localized coherent gradient instead of a diluted global hinge.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T10:59:18Z",
+    "rationale": {
+      "diagnosis": "Round 2's global ANM mode-2 hinge push produced perfect PC1 monotonicity (rho=1.00, PC1=70.7%) and a clean directional pocket closure (openness 0.303->0.262->0.128->0.041 across beta -2..+2; lining Rg 9.86->7.93 A), confirming the functional coordinate is active-site CLOSURE. But targets under-achieved (0.69-0.88), extremes lost physical health (pass 0.60 at -2, 0.80 at +2, pLDDT ~0.78), and RMSF was diluted into off-pocket loops (61-93, 145-152, 171, 193-194). The +1 state was the cleanest (pass 1.00).",
+      "hypothesis": "Because the motion is a genuine pocket-collapse axis, the correct CV is not a global hinge amplitude but the pocket's own geometric closure coordinate: the mean CB-CB distance across the 8 critical opposing-jaw touching pairs listed in the anatomy report (104-191, 245-249, 191-210, 79-107, 211-218, 45-210, 105-211, 212-245, all 6.2-7.0 A). These pairs directly report cavity size and generate a coherent per-atom gradient concentrated on the lining shell, so force is not wasted on surface loops. Relaying from the clean +1 (partially closed) state and pushing further closure with a gentler alpha should reach a well-formed holo-like closed apo state with lower strain than the round-2 +2 endpoint. Note the CV now indexes each residue individually so duplicated jaw residues (210) are not collapsed.",
+      "expected_effect": "Monotonic continuation of PC1 with mean jaw-pair contraction of ~0.3-0.5 A at the most negative beta; beta achievement > 0.85; pass_rate >= 0.90 and clash_rate < 0.10 (better than round 2's 0.15); pocket openness driven from 0.128 (relay) to < 0.06; and off-pocket RMSF hotspots (145-152, 171, 193-194) reduced relative to round 2 since the gradient is localized on the CAVITY 1 lining residues."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.0,
+      -0.5,
+      0.5,
+      1.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "pocket_lining_cb_closure",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.889215997536667,
+      "grad_norm": 0.6528687477111816,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 4.76837158203125e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.95,
+      "rmsf_global_mean": 0.192,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 0.8,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.549,
+        "lining_rg_by_beta": {
+          "-1": 8.52,
+          "-0.5": 8.515,
+          "0.5": 8.579,
+          "1": 8.577
+        },
+        "openness_by_beta": {
+          "-1": 0.253,
+          "-0.5": 0.234,
+          "0.5": 0.256,
+          "1": 0.244
+        }
+      }
+    }
+  }
+]

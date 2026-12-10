@@ -136,3 +136,25 @@ def test_evaluate_two_state_ensembles_synthetic(tmp_path: Path):
     assert summary["exp_rmsd"] > 1.5
     assert summary["methods"][0]["alt_min"] < 0.5
     assert Path(summary["plot_path"]).exists()
+
+
+def test_aggregate_leaderboard_extract_standard_record():
+    from benchmarks.aggregate_leaderboard import _extract_standard_record
+
+    dummy_summary = {
+        "exp_global_rmsd": 2.0,
+        "exp_pocket_rmsd": 2.5,
+        "alt_state": "Apo (1abc_A)",
+        "methods": [
+            {"method": "Unguided Boltz-2", "global_alt_min": 1.2, "pocket_alt_min": 1.5, "pass_rate": 0.9},
+            {"method": "Default RMSD (SS)", "global_alt_min": 1.1, "pocket_alt_min": 1.3, "pass_rate": 0.85},
+            {"method": "Ref lining_contact", "global_alt_min": 1.0, "pocket_alt_min": 1.2, "pass_rate": 0.95},
+            {"method": "LLM R1: good_cv", "global_alt_min": 0.6, "pocket_alt_min": 0.5, "pass_rate": 0.95},
+            {"method": "LLM R2: collapsed_cv", "global_alt_min": 0.3, "pocket_alt_min": 0.2, "pass_rate": 0.20},
+        ],
+    }
+    rec = _extract_standard_record("MOCK_SYS", dummy_summary)
+    # Must prefer physically valid LLM R1 (pass_rate >= 0.70) over collapsed R2
+    assert rec["llm_agent"]["name"] == "LLM R1: good_cv"
+    assert rec["llm_agent"]["global_alt_min"] == 0.6
+    assert rec["llm_agent"]["pocket_alt_min"] == 0.5
