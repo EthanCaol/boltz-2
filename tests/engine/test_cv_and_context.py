@@ -20,9 +20,6 @@ from engine.context import (
 from engine.cv import (
     CompositePotential,
     CustomCVWrapper,
-    DomainDistanceCV,
-    LiningSoftContactCV,
-    PocketVolumeProxyCV,
     RMSDCollectiveVariable,
     WeightedCVTerm,
     build_potential_from_specs,
@@ -246,6 +243,7 @@ def test_context_and_all_builtin_cvs_differentiable():
 
     cvs = [
         RMSDCollectiveVariable(name="rmsd_ss", structured_only=True),
+        RMSDCollectiveVariable(name="rmsd_ca", structured_only=False, use_ca_only=True),
         RMSDCollectiveVariable(
             name="rmsd_coreshell",
             subset_residues=[10, 11, 12, 13],
@@ -253,14 +251,6 @@ def test_context_and_all_builtin_cvs_differentiable():
             include_ligand=True,
             ligand_weight=2.0,
         ),
-        DomainDistanceCV(
-            name="dom_dist",
-            group_a_residues=[2, 3, 4, 5],
-            group_b_residues=[11, 12, 13, 14],
-        ),
-        PocketVolumeProxyCV(name="pocket_rg", metric="rg", center_mode="ligand"),
-        PocketVolumeProxyCV(name="pocket_rad", metric="mean_radius", center_mode="lining"),
-        LiningSoftContactCV(name="lining_contacts", r0=8.0, sigma=1.0),
     ]
 
     for cv in cvs:
@@ -296,7 +286,7 @@ def test_custom_cv_wrapper_and_composite_potential():
     with pytest.raises(ValueError, match="detached"):
         bad_cv.validate(coords, ref_coords, ctx)
 
-    # CompositePotential combining built-in + custom + schedule
+    # CompositePotential combining built-in RMSD + custom CV + schedule
     specs = [
         CVSpec(
             name="rmsd_ss",
@@ -305,13 +295,6 @@ def test_custom_cv_wrapper_and_composite_potential():
             potential=PotentialFormSpec(kind="harmonic", beta=3.0),
             weight=1.0,
             weight_schedule=ScheduleSpec(kind="linear", start=1.0, end=0.2),
-        ),
-        CVSpec(
-            name="pocket_push",
-            cv_type="pocket_volume_proxy",
-            params={"metric": "rg"},
-            potential=PotentialFormSpec(kind="linear_push", sign=1.0),
-            weight=0.5,
         ),
     ]
     pot = build_potential_from_specs(specs)
@@ -325,7 +308,8 @@ def test_custom_cv_wrapper_and_composite_potential():
     coords_req = coords.clone().requires_grad_(True)
     energy, cv_vals = pot.evaluate(coords_req, ctx, steering_t=0.8)
     assert energy.shape == (B,)
-    assert set(cv_vals.keys()) == {"rmsd_ss", "pocket_push", "end_to_end"}
+    assert set(cv_vals.keys()) == {"rmsd_ss", "end_to_end"}
+    assert "ref_cv_value" in report
     grad = torch.autograd.grad(energy.sum(), coords_req)[0]
     assert torch.isfinite(grad).all()
 

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -53,6 +54,7 @@ class CustomCVPluginSpec:
 
     name: str
     source_code: str
+    description: str = ""
     potential: PotentialFormSpec = field(default_factory=PotentialFormSpec)
     weight: float = 1.0
     weight_schedule: Optional[ScheduleSpec] = None
@@ -68,6 +70,8 @@ class CustomCVPluginSpec:
             d["potential"] = PotentialFormSpec.from_dict(d["potential"])
         if "weight_schedule" in d and isinstance(d["weight_schedule"], dict):
             d["weight_schedule"] = ScheduleSpec.from_dict(d["weight_schedule"])
+        allowed = {"name", "source_code", "description", "potential", "weight", "weight_schedule", "max_step_ms"}
+        d = {k: v for k, v in d.items() if k in allowed}
         return cls(**d)
 
 
@@ -119,7 +123,7 @@ class SamplingAction:
         )
         cvs = [
             CVSpec.from_dict(item) if isinstance(item, dict) else item
-            for item in d.get("cvs", [])
+            for item in (d.get("cvs") or [])
         ]
         custom_cv = (
             CustomCVPluginSpec.from_dict(d["custom_cv"])
@@ -166,7 +170,15 @@ class SamplingAction:
             for cv in self.cvs
         ]
         if self.custom_cv is not None:
-            cv_sig.append(("custom", self.custom_cv.name, self.custom_cv.potential.kind, round(self.custom_cv.potential.beta, 2), round(self.custom_cv.weight, 2), []))
+            code_hash = hashlib.sha256(self.custom_cv.source_code.strip().encode("utf-8")).hexdigest()[:12]
+            cv_sig.append((
+                "custom",
+                self.custom_cv.name,
+                self.custom_cv.potential.kind,
+                round(self.custom_cv.potential.beta, 2),
+                round(self.custom_cv.weight, 2),
+                [("code_hash", code_hash)],
+            ))
         return json.dumps(
             {
                 "mode": self.steering.mode,
@@ -237,6 +249,7 @@ def get_action_json_schema() -> dict[str, Any]:
             },
             "cvs": {
                 "type": "array",
+                "description": "Optional built-in RMSD CV terms (only `rmsd` is built in). Leave empty when using `custom_cv` alone.",
                 "items": {
                     "type": "object",
                     "required": ["name", "cv_type"],
@@ -244,9 +257,12 @@ def get_action_json_schema() -> dict[str, Any]:
                         "name": {"type": "string"},
                         "cv_type": {
                             "type": "string",
-                            "enum": ["rmsd", "domain_distance", "pocket_volume_proxy", "lining_soft_contact"],
+                            "enum": ["rmsd"],
                         },
-                        "params": {"type": "object"},
+                        "params": {
+                            "type": "object",
+                            "description": "RMSD params: structured_only, subset_residues, align_residues, use_ca_only, include_ligand, ligand_weight.",
+                        },
                         "weight": {"type": "number"},
                         "potential": {
                             "type": "object",
@@ -264,12 +280,35 @@ def get_action_json_schema() -> dict[str, Any]:
             },
             "custom_cv": {
                 "type": ["object", "null"],
+                "description": (
+                    "Protein-specific differentiable PyTorch CV designed for this target. "
+                    "When provided alongside `beta_values`, `custom_cv` acts as the primary CV swept across `beta_values`."
+                ),
+                "required": ["name", "source_code", "potential"],
                 "properties": {
                     "name": {"type": "string"},
-                    "source_code": {"type": "string"},
-                    "weight": {"type": "number"},
-                    "max_step_ms": {"type": "number"},
-                    "potential": {"type": "object"},
+                    "description": {
+                        "type": "string",
+                        "description": "Concise biophysical description of what this custom CV measures and why it fits this protein.",
+                    },
+                    "source_code": {
+                        "type": "string",
+                        "description": "Pure PyTorch code defining `def custom_cv(coords, ref_coords, ctx):` returning FloatTensor[B]. No import statements.",
+                    },
+                    "weight": {"type": "number", "default": 1.0},
+                    "max_step_ms": {"type": "number", "default": 500.0},
+                    "potential": {
+                        "type": "object",
+                        "required": ["kind"],
+                        "properties": {
+                            "kind": {"type": "string", "enum": ["harmonic", "flat_bottom", "linear_push"]},
+                            "beta": {"type": "number"},
+                            "low": {"type": "number"},
+                            "high": {"type": "number"},
+                            "sign": {"type": "number"},
+                            "scale": {"type": "number"},
+                        },
+                    },
                 },
             },
         },

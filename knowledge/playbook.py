@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
 from perception.report import EnsembleDiagnosticReport, StaticAnatomyReport
@@ -44,7 +44,7 @@ class PlaybookRule:
 
 
 def _build_default_rules() -> list[PlaybookRule]:
-    """Build curated rules from AGENT_DESIGN.md Section 3.2 and Boltz-2 empirical findings."""
+    """Build first-principles diagnostic rules without prescribing pre-baked specialized CVs."""
 
     def _r_off_pocket_rmsf(anat: Optional[StaticAnatomyReport], ens: Optional[EnsembleDiagnosticReport]) -> bool:
         return ens is not None and "off_pocket_rmsf_dilution" in ens.diagnostic_flags
@@ -110,21 +110,21 @@ def _build_default_rules() -> list[PlaybookRule]:
             rule_id="PB01_OFF_POCKET_DILUTION",
             priority=1,
             symptom="Target beta achieved, but RMSF hotspots concentrate outside the pocket (off_pocket_rmsf_dilution).",
-            attribution="Alignment degeneracy or signal dilution across distant flexible loops.",
+            attribution="Isotropic global pushing or alignment coupling dissipated displacement into distant flexible loops.",
             recommended_action=(
-                "Switch to alignment-free PocketVolumeProxyCV or LiningSoftContactCV on 0-5A lining residues, "
-                "or decouple align_residues (rigid core SS) from subset_residues (pocket shell)."
+                "Design a protein-specific `custom_cv` acting directly on the pocket microenvironment "
+                "and coupled structural elements, or decouple `align_residues` (rigid core) from `subset_residues`."
             ),
             predicate=_r_off_pocket_rmsf,
         ),
         PlaybookRule(
             rule_id="PB02_DOMAIN_HINGE_MASK",
             priority=1,
-            symptom="Multi-domain PAE blocks or high-collectivity ANM hinge detected (Q27686 pattern), with ligand at interface or stagnant global motion.",
-            attribution="Local 5 A pocket mask misses the rigid moving domain body.",
+            symptom="Multi-domain PAE blocks or high-collectivity ANM hinge detected, with ligand at interface or stagnant global motion.",
+            attribution="Large-scale inter-domain motion requires coupling to the full moving domain(s).",
             recommended_action=(
-                "Use RMSDCollectiveVariable(structured_only=True) with gamma_mode='always_nonzero', "
-                "fk_ll_weight=0.0, alpha=45-60, or add DomainDistanceCV between the PAE/ANM domains."
+                "Use a directional inter-domain `custom_cv` tailored to the detected PAE/ANM domains, "
+                "or structured-only RMSD with gamma_mode='always_nonzero', fk_ll_weight=0.0, and adequate alpha."
             ),
             predicate=_r_domain_hinge_missed,
         ),
@@ -132,9 +132,9 @@ def _build_default_rules() -> list[PlaybookRule]:
             rule_id="PB03_PHYSICAL_COLLAPSE",
             priority=1,
             symptom="Filter pass rate dropped (<70%), high clash rate, or local sliding-window pLDDT collapse.",
-            attribution="Excessive guidance strength alpha or overly aggressive steering during final low-noise steps.",
+            attribution="Excessive guidance strength alpha, unnormalized custom_cv gradient, or overly aggressive steering during final low-noise steps.",
             recommended_action=(
-                "Switch to mode='hybrid' (enabling native VDW/chiral/planar potentials), reduce alpha by 25-40%, "
+                "Use mode='hybrid' (enabling native VDW/chiral/planar potentials), reduce alpha by 25-40%, "
                 "tighten grad_clip_norm to 3.0-5.0, and raise tstop (e.g., tstop=5..15) to leave unguided refinement steps."
             ),
             predicate=_r_physical_collapse,
@@ -143,9 +143,9 @@ def _build_default_rules() -> list[PlaybookRule]:
             rule_id="PB04_UNDER_ACHIEVED_LARGE_PROTEIN",
             priority=2,
             symptom="Actual CV values fall well short of target beta (achievement_ratio < 0.65) on a >=250 aa protein.",
-            attribution="Per-atom RMSD gradient scales as O(1/N_atoms) and/or boltz2_default zeros gamma in late steps.",
+            attribution="Per-atom gradient dilution and/or boltz2_default zeroing gamma in late steps.",
             recommended_action=(
-                "Increase alpha to 40-70, set gamma_mode='always_nonzero' with tstop=0..2, "
+                "Increase alpha (or rescale custom_cv), set gamma_mode='always_nonzero' with lower tstop, "
                 "and verify fk_ll_weight=0.0 so high-dim ll_diff does not pull particles back to reference."
             ),
             predicate=_r_under_achieved_large_protein,
@@ -156,8 +156,8 @@ def _build_default_rules() -> list[PlaybookRule]:
             symptom="SMC effective sample size collapsed (min_ess < 1.25), risking single-branch clonal collapse.",
             attribution="Over-steep fk_lambda, active high-dimensional ll_diff, or low-noise resampling instability.",
             recommended_action=(
-                "Set fk_ll_weight=0.0, raise min_noise_var_for_fk>=0.1, moderate fk_lambda to 1.0-2.0, "
-                "or increase num_particles to 8-12."
+                "Set fk_ll_weight=0.0, keep min_noise_var_for_fk>=0.1, moderate fk_lambda to 1.0-2.0, "
+                "or increase num_particles."
             ),
             predicate=_r_smc_degeneracy,
         ),
@@ -165,21 +165,21 @@ def _build_default_rules() -> list[PlaybookRule]:
             rule_id="PB06_NON_MONOTONIC_PCA",
             priority=3,
             symptom="Per-beta PC1 means are non-monotonic (Spearman < 0.5), indicating multi-modal branching or reversal.",
-            attribution="Isotropic RMSD pushing split into competing opposite directions across beta targets.",
+            attribution="Isotropic CV pushing split into competing opposite directions across targets.",
             recommended_action=(
-                "Replace isotropic RMSD with a directional CV (DomainDistanceCV, PocketVolumeProxyCV, "
-                "or ANM mode-projection custom_cv) or use relay sampling from the best intermediate .cif."
+                "Replace isotropic RMSD with a directional, target-specific `custom_cv` aligned with the "
+                "protein's physical conformational coordinate, or use relay sampling from a promising intermediate."
             ),
             predicate=_r_non_monotonic_pca,
         ),
         PlaybookRule(
             rule_id="PB07_BURIED_POCKET_INIT",
             priority=2,
-            symptom="Initial default prediction shows a buried/closed pocket (burial_fraction >= 0.75) with critical 6-9 A CB-CB contacts.",
-            attribution="Default Boltz-2 prediction favors the apo-closed state.",
+            symptom="Initial default prediction shows a buried/closed pocket (burial_fraction >= 0.75).",
+            attribution="Default Boltz-2 prediction may be trapped in a closed or tightly packed conformation.",
             recommended_action=(
-                "Start with a composite of PocketVolumeProxyCV(metric='rg', beta=ref_rg+1.5..2.5) and "
-                "LiningSoftContactCV (pushing down) in mode='hybrid' to open the pocket without clashes."
+                "Design a tailored differentiable `custom_cv` in mode='hybrid' that directly drives pocket "
+                "remodeling/opening along the structurally plausible degrees of freedom revealed by the anatomy report."
             ),
             predicate=_r_buried_pocket_init,
         ),
@@ -190,7 +190,7 @@ def _build_default_rules() -> list[PlaybookRule]:
             attribution="Sampling successfully traversed a clean low-energy conformational pathway.",
             recommended_action=(
                 "Consider relay sampling (set relay_ref_cif to the highest-pLDDT furthest-PC1 sample) "
-                "to explore deeper conformations, or stop if target criteria are satisfied."
+                "to explore deeper conformations, or refine the CV / stop if conformational space is well covered."
             ),
             predicate=_r_relay_ready,
         ),

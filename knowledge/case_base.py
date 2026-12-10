@@ -144,37 +144,6 @@ def _default_seed_cases() -> list[CaseEntry]:
             ],
         ),
         CaseEntry(
-            case_id="cryptic_pocket_expansion_complex",
-            protein_name="Buried cryptic-pocket protein-ligand complex (~150-350 aa)",
-            fingerprint=CaseFingerprint(
-                num_residues=220,
-                has_ligand=True,
-                structured_fraction=0.65,
-                num_domains=1,
-                ligand_at_interface=False,
-                pocket_burial_fraction=0.82,
-                anm_top_collectivity=0.32,
-                dominant_motion_class="cavity_breathing",
-            ),
-            effective_strategy={
-                "mode": "hybrid",
-                "cv": "PocketVolumeProxyCV(metric='rg', beta=ref_rg+1.5) + LiningSoftContactCV(linear_push, sign=-1, weight=0.2)",
-                "alpha": 10.0,
-                "gamma_mode": "boltz2_default",
-                "use_native_physical_potentials": True,
-                "num_gd_steps": 10,
-                "fk_ll_weight": 0.0,
-            },
-            outcome_summary=(
-                "Expanded pocket lining Rg precisely to target (+1.5 A) while decreasing lining contacts "
-                "and keeping ligand stereochemistry clash-free via hybrid native potentials."
-            ),
-            key_lessons=[
-                "Composite of alignment-free PocketVolumeProxyCV + LiningSoftContactCV avoids Kabsch coupling and off-pocket loop waste.",
-                "Hybrid mode preserves ligand chirality and prevents protein-ligand steric clashes.",
-            ],
-        ),
-        CaseEntry(
             case_id="local_gating_loop_coreshell",
             protein_name="Single-domain enzyme with flexible gating lid (~200 aa)",
             fingerprint=CaseFingerprint(

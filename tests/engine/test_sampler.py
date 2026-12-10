@@ -9,7 +9,7 @@ from engine.config import PotentialFormSpec, SteeringConfig
 from engine.context import build_protein_context
 from engine.cv import (
     CompositePotential,
-    DomainDistanceCV,
+    CustomCVWrapper,
     RMSDCollectiveVariable,
     WeightedCVTerm,
 )
@@ -154,11 +154,14 @@ def test_tds_backprop_direct_x0_and_hybrid_converge_to_target():
     feats, ref_coords = _make_synthetic_protein_ligand_feats(n_prot=12, n_lig_atoms=2, pad_atoms=4)
     ctx = build_protein_context(feats, ref_coords=ref_coords)
 
-    dom_cv = DomainDistanceCV(
-        name="dom_dist",
-        group_a_residues=[1, 2, 3, 4],
-        group_b_residues=[9, 10, 11, 12],
-    )
+    def _two_group_dist(coords: torch.Tensor, _ref: torch.Tensor, c) -> torch.Tensor:
+        idx_a = c.residue_ca_indices([1, 2, 3, 4]).to(coords.device)
+        idx_b = c.residue_ca_indices([9, 10, 11, 12]).to(coords.device)
+        com_a = coords[:, idx_a, :].mean(dim=-2)
+        com_b = coords[:, idx_b, :].mean(dim=-2)
+        return torch.sqrt(((com_a - com_b) ** 2).sum(dim=-1) + 1e-8)
+
+    dom_cv = CustomCVWrapper(name="dom_dist", fn=_two_group_dist)
     base_dist = float(dom_cv.compute(ref_coords.unsqueeze(0), ref_coords, ctx).item())
     target_beta = base_dist + 4.0
 

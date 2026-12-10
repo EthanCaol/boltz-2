@@ -56,12 +56,7 @@ class CVSpec:
     """Serializable specification for a Collective Variable and its potential."""
 
     name: str
-    cv_type: Literal[
-        "rmsd",
-        "domain_distance",
-        "pocket_volume_proxy",
-        "lining_soft_contact",
-    ] = "rmsd"
+    cv_type: Literal["rmsd"] = "rmsd"
     params: dict[str, Any] = field(default_factory=dict)
     potential: PotentialFormSpec = field(default_factory=PotentialFormSpec)
     weight: float = 1.0
@@ -141,7 +136,14 @@ class SteeringConfig:
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> SteeringConfig:
-        return cls(**data)
+        d = dict(data)
+        if "num_sampling_steps" in d and d["num_sampling_steps"] is not None:
+            T = int(d["num_sampling_steps"])
+            if "tstart" not in d or d["tstart"] is None:
+                d["tstart"] = T
+            if ("tstop" not in d or d["tstop"] is None) and T <= 20:
+                d["tstop"] = max(0, T // 10)
+        return cls(**d)
 
     def to_json(self, path: str | Path) -> None:
         Path(path).write_text(json.dumps(self.to_dict(), indent=2), encoding="utf-8")

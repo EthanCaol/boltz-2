@@ -145,9 +145,9 @@ def test_case_base_retrieval_and_context_assembler(tmp_path: Path):
     assert hinge_recalled[0][0].case_id == "Q27686_pyruvate_kinase_hinge"
     assert hinge_recalled[0][1] > 0.85
 
-    # Buried pocket complex should recall cryptic_pocket_expansion_complex as Top-1
+    # Buried pocket complex should recall local_gating_loop_coreshell as Top-1 (no specialized CV leak)
     cryptic_recalled = cb.retrieve(_make_buried_pocket_anatomy(), top_k=2)
-    assert cryptic_recalled[0][0].case_id == "cryptic_pocket_expansion_complex"
+    assert cryptic_recalled[0][0].case_id == "local_gating_loop_coreshell"
 
     # Persistence round-trip
     cb.add_case(

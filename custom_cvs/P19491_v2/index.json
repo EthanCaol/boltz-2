@@ -1,0 +1,209 @@
+[
+  {
+    "target_id": "P19491_v2",
+    "round_idx": 1,
+    "cv_name": "pocket_vent_radius_ratio",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491_v2/round_01_pocket_vent_radius_ratio.py",
+    "description": "Ratio of the current mean radial distance of ligand-lining Cbeta atoms to their own centroid versus the same quantity in the Boltz-2 reference. Dimensionless, SE(3)-invariant, starts at 1.0; increasing beta dilates/opens the buried intra-domain pocket shell while the structured core is separately restrained.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T06:48:55Z",
+    "rationale": {
+      "diagnosis": "P19491_v2 is a single 263-aa domain (mean_plddt 0.968, mean_pae 2.74) with an intra-domain ligand sitting in a strongly closed, buried pocket (burial=0.87, openness=0.13, SASA=326.6 Å², lining_Rg=7.96 Å over 13 shell residues). The tight CB–CB contacts in the pocket wall (61–90 at 6.05 Å, 91–220 at 6.14 Å, 138–174 at 6.54 Å, 89–195 at 6.89 Å, 195–220 at 8.10 Å) indicate the default x0_hat is packed into a closed/ventilated-inaccessible state. ANM modes are all low-collectivity local_loop (mode1 collectivity 0.14, hotspots 24–26), i.e. no large-scale domain hinge is available, so a global isotropic RMSD push would only dissipate motion into surface loops and distorted secondary structure rather than open the pocket.",
+      "hypothesis": "Because there is only one domain and the dynamics are local-loop/local-side-chain, the biologically accessible escape from the closed state is a pocket-remodeling/vent dilation of the 13-residue ligand lining shell (plus relief of the sterically tight CB–CB contacts in the wall). I therefore define a custom collective variable equal to the mean radial distance of the pocket-lining Cβ atoms to their own centroid (a pocket 'vent radius', SE(3)-invariant, ratio-normalized to the reference so it starts at 1.0). Sweeping its harmonic target to 1.03–1.14 dilates the lining shell by 3–14% while a flat-bottom RMSD restraint on the DSSP-structured core (aligned and subset on the same rigid H/E atoms) holds the scaffold and secondary structure fixed. Hybrid mode with native physical potentials preserves VDW/chirality while the pocket opens, and 8 unguided trailing steps re-refine backbone geometry.",
+      "expected_effect": "Pocket lining mean radial radius should increase by 0.3–1.1 Å (ratio 1.03–1.14), open-vent SASA to rise from ~327 Å² toward 400–500 Å² and ray-cast burial to drop from 0.87 toward 0.75–0.80; core Cα RMSD relative to the reference should remain ≤1.0 Å (flat-bottom satisfied); ligand should stay intra-domain and in contact with most lining residues (ligand_iptm ≳0.9); geometric/physical pass rate should stay >85% at tstop=8 for the lower beta values."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 1.03,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 5
+    },
+    "beta_values": [
+      1.03,
+      1.06,
+      1.1,
+      1.14
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 10,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "boltz2_default",
+      "tstart": 40,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "pocket_vent_radius_ratio",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 14.592038001865149,
+      "grad_norm": 0.05287730321288109,
+      "ref_cv_value": 1.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 1.163,
+      "rmsf_pocket_fraction": 0.1776,
+      "pc1_beta_spearman": 0.4,
+      "diagnostic_flags": [
+        "non_monotonic_pca_progression"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.956,
+        "lining_rg_by_beta": {
+          "1.03": 7.683,
+          "1.06": 7.73,
+          "1.1": 7.79,
+          "1.14": 7.734
+        },
+        "ligand_com_disp_by_beta": {
+          "1.03": 1.366,
+          "1.06": 1.543,
+          "1.1": 1.033,
+          "1.14": 1.769
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P19491_v2",
+    "round_idx": 2,
+    "cv_name": "gate_aperture_ratio",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491_v2/round_02_gate_aperture_ratio.py",
+    "description": "Dimensionless ratio of the current mean cross-pocket CB-CB bridge-pair distance to the Boltz-2 reference. Widening these specific pocket-spanning pairs is a coherent, SE(3)-invariant, directional gate-opening coordinate (starts at 1.0) that avoids the degenerate isotropic radial dilation that contracted the pocket in round 1.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T06:51:35Z",
+    "rationale": {
+      "diagnosis": "Round 1 isotropic radius-to-centroid CV failed to open the buried intra-domain pocket: lining_Rg contracted (7.956 -> ~7.7 A) rather than expanding, ligand COM displacement was small (1.0-1.8 A) and non-monotonic, PC1_beta_monotonicity=0.40 with the non_monotonic_pca_progression flag, and PC1-vs-ANM overlap was only 0.479. Physics was clean (pass_rate=1.00). RMSF hotspots concentrate on the mobile lid segment 56-83 (~5 A from ligand) plus 138-142 and 159-173, consistent with a gating-loop mechanism around a closed (burial 0.87, openness 0.13) pocket.",
+      "hypothesis": "A degenerate radial coordinate scatters force in opposing directions and cannot coherently widen the pocket mouth (PB06). Replacing it with a directional gate-aperture CV - the mean distance ratio of the actual cross-pocket CB-CB bridge pairs (61-90, 91-220, 138-174, 89-195, 61-91, 91-96, 90-96, 195-220) - measures the true separations across the cavity, so pushing it above 1.0 drives a coherent, monotone lid/gate opening without diluting motion into the rigid scaffold. Distances are SE(3)-invariant and the ratio starts exactly at 1.0, keeping the beta sweep on-scale.",
+      "expected_effect": "Monotone increase of gate-pair distances with beta (ratio 1.0 -> ~1.15-1.25), lining_Rg rising above the 7.956 A reference (genuine opening), larger and consistent ligand COM displacement, PC1_beta_monotonicity > 0.7, RMSF concentrated on the 56-83 lid with rigid core (<1 A) preserved, while native physical potentials sustain pass_rate ~1.0 and no clashes."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 25
+    },
+    "beta_values": [
+      1.06,
+      1.12,
+      1.18
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 12,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "boltz2_default",
+      "tstart": 40,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "gate_aperture_ratio",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 18.229873003292596,
+      "grad_norm": 0.11157327890396118,
+      "ref_cv_value": 1.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9333,
+      "rmsf_global_mean": 0.959,
+      "rmsf_pocket_fraction": 0.178,
+      "pc1_beta_spearman": 0.5,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.956,
+        "lining_rg_by_beta": {
+          "1.06": 7.739,
+          "1.12": 7.932,
+          "1.18": 8.125
+        },
+        "ligand_com_disp_by_beta": {
+          "1.06": 1.597,
+          "1.12": 0.622,
+          "1.18": 1.459
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P19491_v2",
+    "round_idx": 3,
+    "cv_name": "hinge_gate_angle_opening",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491_v2/round_03_hinge_gate_angle_opening.py",
+    "description": "Hinge-angle opening coordinate of the buried intra-domain ligand pocket. Vertex = centroid of pocket-lining Cbeta atoms (residues 61, 90, 91, 96, 138, 174); arms = Calpha centroids of the two mobile flanking segments (56-70 lid and 160-175 helix-loop edge, both RMSF hotspots 5-8 A from the ligand). CV = |A_hat - B_hat|^2 = 2 - 2cos(theta), i.e. the squared chord between the two unit hinge vectors. Smooth, bounded in [0,4], SE(3)-invariant and dimensionless; reference-subtracted so it starts at 0.0. Increasing it rotates the two lid segments apart about the pocket centre (true gate opening) instead of stretching anchored beta-sheet H-bonds, while the core RMSD flat-bottom guard protects the scaffold.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T06:57:22Z",
+    "rationale": {
+      "diagnosis": "Round 2 (gate_aperture_ratio, CB-CB bridge-pair mean distance) under-delivered: target achievement 0.95/0.90/0.86 with actual CV only 1.00-1.01 vs beta 1.06-1.18, i.e. the gate pairs barely widened (<0.01 ratio) because those specific trans-strand CB pairs (61-90, 91-220, 138-174) are hydrogen-bond-anchored to the structured core that the core_rmsd_guard + SS network holds fixed. Consequently pocket opening was marginal (lining_Rg 7.74->8.13, openness still 0.13, state closed_buried) and ligand_com_disp was non-monotonic in beta (1.60 / 0.62 / 1.46). PC1 monotonicity is only 0.50 (85.5% variance) and min_ess=1.233 triggers smc_particle_degeneracy. RMSF is spread over terminal/surface loops (1-5, 263, 56-83, 160-173) rather than committed to a coherent pocket motion, and PC1/ANM overlap is only 0.45.",
+      "hypothesis": "A rigid-pair-distance CV saturates because it directly fights the beta-sheet registry. The pocket's real soft degrees of freedom are the two flanking mobile segments identified by RMSF and ANM: the 56-70 lid (RMSF hotspot 56-83, 5.2 A from ligand) and the 160-175 helix-loop edge (hotspot 160-173, 7.7 A), which hinge about the buried lining residues (61, 90, 91, 96, 138, 174). I therefore replace the distance ratio with a hinge-angle coordinate around the pocket: after normalizing the vectors from the lining-CB centroid to each flank-centroid, CV = |A_hat - B_hat|^2 = 2 - 2cos(theta). This is smooth, bounded, SE(3)-invariant, dimensionless, starts at exactly 0.0 with ref subtraction, and has maximal sensitivity in the 50-90 deg regime; it can only change by rotating the two flank segments about the pocket (a true gating motion), not by stretching H-bonds, so the force is delivered to the soft loops while a flat_bottom core-Ca RMSD guard (<=1.2 A, structured only) keeps the scaffold, beta-sheet registry and chirality intact. Graded betas over a single smooth coordinate should restore monotonic PC1 progression.",
+      "expected_effect": "Round 3 should give CV target achievement >0.7 for all betas with strictly monotonic mean CV (0.15 < 0.35 < 0.55) and PC1_beta_monotonicity rising toward ~0.85-1.0; lining_Rg should increase well beyond the 8.13 A seen at round-2 beta_max (target ~8.4-8.8 A) with ray-cast openness >0.13 and ligand_com_disp monotonic in beta at 1.0-2.0 A; RMSF should stay localized to 56-70 and 160-175 (pocket RMSF share >0.25) while core Ca RMSD stays <1.0 A; pass_rate >=0.95, clash_rate <=0.05, and with fk_ll_weight=0.0, fk_lambda=1.5 and 6 particles min_ess should rise above 1.25 removing the smc_particle_degeneracy flag."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.35,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      0.15,
+      0.35,
+      0.55
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 18,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "boltz2_default",
+      "tstart": 40,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "hinge_gate_angle_opening",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.910391999146668,
+      "grad_norm": 0.14307305216789246,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9444,
+      "rmsf_global_mean": 0.815,
+      "rmsf_pocket_fraction": 0.1696,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.956,
+        "lining_rg_by_beta": {
+          "0.15": 7.884,
+          "0.35": 7.987,
+          "0.55": 8.072
+        },
+        "ligand_com_disp_by_beta": {
+          "0.15": 1.125,
+          "0.35": 0.961,
+          "0.55": 0.905
+        }
+      }
+    }
+  }
+]

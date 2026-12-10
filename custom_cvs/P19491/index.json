@@ -1,0 +1,213 @@
+[
+  {
+    "target_id": "P19491",
+    "round_idx": 1,
+    "cv_name": "pocket_rim_radial_expansion",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491/round_01_pocket_rim_radial_expansion.py",
+    "description": "Mean Cbeta-to-pocket-centre radius of the ligand-lining shell minus its reference value, in Angstrom. Rigid-motion invariant (radial distances about the ligand centroid), so gradients act only on the ~14 pocket-rim atoms and directly open the closed/buried ligand site without Kabsch absorption.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T06:35:34Z",
+    "rationale": {
+      "diagnosis": "P19491 is a single compact 263-residue domain (structured fraction 0.52; H=91, E=47) whose default Boltz-2 prediction places the 18-atom ligand in a tightly closed, deeply buried site: ray-cast burial=0.88, openness=0.12, median_hit=4.75 Å, ligand-facing SASA only 371 Å², with a dense 14-residue 0–5 Å Cβ shell (lining_Rg=7.92 Å). All three ANM modes are 'local_loop' with very low collectivity (0.02–0.21), so there is no evidence for a large domain hinge — the accessible mechanics are local gate/loop-lid motions around the pocket mouth. Critically, the short Cβ–Cβ gate contacts cluster on residue 91 (91-220:6.15 Å, 91-142:6.19 Å, 61-91:7.35 Å, 91-96:7.70 Å) plus the 61/90, 138/174, 89/195, 174/196 pairs, i.e. a network of sub-6.5 Å lid–wall contacts that physically seals the pocket. Global all-atom RMSD would be diluted by the 263-residue rigid scaffold and would leak force into surface loops.",
+      "hypothesis": "The closed/buried pocket state is maintained by a compact lid-helix/loop cluster (residues ~61, 89–96, 138–142, 174, 195–196, 220) whose Cβ–Cβ distances are at van-der-Waals contact range. The biologically plausible alternative conformation is a modest outward radial expansion of this Cβ shell relative to the ligand/pocket centroid — a 'pocket-rim opening' that increases the mean Cβ-to-pocket-centre radius by a few tenths of an Å per residue, progressively breaking the 61-90/91-96/91-142/91-220 gate contacts while leaving the structured core (91 H + 47 E residues) internally invariant. Because this CV is a radial shell-mean around the ligand centroid it is exactly rigid-motion invariant (no Kabsch absorption of the opening motion, no wasted force on translation/rotation) and its gradient is concentrated on the ~14 pocket-lining atoms rather than diluted over 2600+ atoms.",
+      "expected_effect": "Across beta = 0.10→0.70 Å expansion: pocket openness should rise from 0.12 toward 0.25–0.40, ligand-facing SASA from 371 Å² to ~450–550 Å², and median ray-cast hit distance from 4.75 Å to >5.5 Å (rim opening), with the buried→semi-open transition most likely at beta ≈ 0.25–0.45 Å. The 61-90/91-96/91-142/91-220 contact distances should increase by 0.5–1.5 Å while core Cα RMSD stays below the 1.5 Å flat-bottom bound and complex pLDDT remains >0.90; RMSF should localize to the lid residues rather than the terminal/surface loops."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 5
+    },
+    "beta_values": [
+      0.1,
+      0.25,
+      0.4,
+      0.55,
+      0.7
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 20,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "boltz2_default",
+      "tstart": 10,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "pocket_rim_radial_expansion",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 35.747172998526366,
+      "grad_norm": 0.3855134844779968,
+      "ref_cv_value": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9667,
+      "rmsf_global_mean": 1.124,
+      "rmsf_pocket_fraction": 0.1781,
+      "pc1_beta_spearman": 0.3,
+      "diagnostic_flags": [
+        "non_monotonic_pca_progression"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.924,
+        "lining_rg_by_beta": {
+          "0.1": 7.72,
+          "0.25": 7.715,
+          "0.4": 7.765,
+          "0.55": 7.721,
+          "0.7": 7.751
+        },
+        "ligand_com_disp_by_beta": {
+          "0.1": 1.265,
+          "0.25": 1.406,
+          "0.4": 1.103,
+          "0.55": 1.683,
+          "0.7": 1.541
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P19491",
+    "round_idx": 2,
+    "cv_name": "gating_loop_core_axis_separation",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491/round_02_gating_loop_core_axis_separation.py",
+    "description": "Signed projection of the mobile gating-loop (residues 56-83, Cbeta centroid) onto the reference axis from the rigid structured core centroid to the loop centroid, minus its reference value (Angstrom, ~0 at the default prediction). Rigid-motion invariant because the axis is built from reference coordinates only and both centroids translate/rotate together; the linear projection gives a uniform gradient on the ~28 loop Cbeta atoms so guidance is not diluted by the rigid scaffold.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T06:39:34Z",
+    "rationale": {
+      "diagnosis": "Round 1's radial pocket-rim expansion failed to translate into controllable motion: target achievement ratios were negative at every beta (mean actual CV -0.17 to -0.24 A vs commanded 0.1-0.7 A), meaning the CV barely moved while the ensemble still dispersed, so PC1 (86.4% var) was dominated by uncontrolled branching rather than a single pathway (PC1_beta_monotonicity=0.30, flag non_monotonic_pca_progression). RMSF hotspots localize on the mobile gating loop 56-83 (mean 2.03 A, peak 3.14 A) that sits only 5.2 A from the ligand, plus 160-173 and 138-142; the N-terminal 1-5 and 129-133 segments are far from the site (21-25 A) and are pure surface noise. ANM modes are low-collectivity local-loop modes (max cos to PC1 only 0.46, best mode 3), confirming the functional coordinate is a localized lid/rim displacement relative to a rigid core, not an isotropic radial breathing. Physical health was good (pass 0.97, clash 0.03, breaks 0.00, no pLDDT drop), so more directed force can be applied safely.",
+      "hypothesis": "The pocket is closed/buried (ray-cast burial 0.88, openness 0.12, lining Rg 7.92 A). A directional, translation/rotation-invariant projection CV - the displacement of the 56-83 gating-loop Cb centroid along the reference loop-to-core axis - should convert guidance into a single monotonic separation coordinate instead of dissipating it into isotropic rim breathing and terminal loops. Anchoring the axis on the DSSP-structured (H/E) core excluding the mobile loop makes the CV rigid-motion invariant, so Kabsch absorption cannot cancel the motion, and the linear projection yields a uniform, non-diluted per-atom gradient on ~28 loop Cb atoms. A flat-bottom RMSD restraint on the structured core prevents the anchor centroid from drifting, removing the bimodality that broke PC1 monotonicity.",
+      "expected_effect": "Swept loop-core separation beta = 0.7/1.4/2.1/2.8 A should now be achieved (achievement ratio >= 0.6 rather than negative), giving a monotonic PC1 vs beta trend (Spearman >= 0.7) with PC1 explained variance rising above 90%. RMSF should re-localize into residues 56-83 with reduced amplitude contributions from 1-5 and 129-133 (global RMSF ~1.0-1.3 A, pocket RMSF share > 0.25). Lining-shell Rg should increase from 7.92 A toward 8.3-8.6 A at the highest beta, with ligand COM displacement 1.0-1.8 A and physical pass rate >= 0.95, break rate 0.00."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 1.4,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 2.5
+    },
+    "beta_values": [
+      0.7,
+      1.4,
+      2.1,
+      2.8
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 18,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 10,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "gating_loop_core_axis_separation",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.1069430008064955,
+      "grad_norm": 0.29444146156311035,
+      "ref_cv_value": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.75,
+      "rmsf_global_mean": 1.499,
+      "rmsf_pocket_fraction": 0.1921,
+      "pc1_beta_spearman": 0.8,
+      "diagnostic_flags": [
+        "under_achieved_beta",
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.924,
+        "lining_rg_by_beta": {
+          "0.7": 8.336,
+          "1.4": 8.075,
+          "2.1": 7.84,
+          "2.8": 8.251
+        },
+        "ligand_com_disp_by_beta": {
+          "0.7": 1.891,
+          "1.4": 0.707,
+          "2.1": 1.987,
+          "2.8": 1.202
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P19491",
+    "round_idx": 3,
+    "cv_name": "lid_core_radial_opening",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491/round_03_lid_core_radial_opening.py",
+    "description": "Signed change (A, starts at 0.0) in the mean Cbeta distance from the mobile RMSF-hotspot gating lid (residues 56-84) to the centroid of the rigid structured core (H/E residues, lid excluded). Rigid-motion invariant, monotone positive on lid opening, so the harmonic gradient cannot flip sign and force is localized on the lid rather than the rigid scaffold.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T06:44:34Z",
+    "rationale": {
+      "diagnosis": "Round 2's custom CV (projection of the mobile 56-83 lid onto the core->loop axis) UNDER-achieved with a systematic SIGN INVERSION: measured per-beta means were -8.6, -16.2, -19.7, -23.0 A while betas were +0.7..+2.8, i.e. the signed projection is sign-ambiguous and guidance drove the lid back INTO the core and collapsed it. This co-occurred with physical degradation (pass 0.75 vs 0.97 in R1, clash 0.25, break 0.25), SMC collapse (min_ess=1.0), and PC1-vs-ANM overlap of only 0.223 — confirming the forced coordinate was geometrically unnatural. Round 1's radial CV had the right idea (rigid-motion-invariant, Rg on the lining shell) but non-monotonic PC1 (rho=0.30). The RMSF hotspot remains residues 56-84 (peak 8 A, 5.2 A from ligand) — a real gating lid over the closed_buried pocket.",
+      "hypothesis": "Replace the ambiguous axis projection with a MONOTONE, rigid-motion-invariant radial coordinate: the mean Cbeta distance from the mobile lid (residues 56-84) to the centroid of the rigid structured core (H/E residues excluding the lid), expressed as a signed CHANGE from the reference (starts at exactly 0.0 A). Opening the lid away from the buried pocket always increases this scalar, so the harmonic gradient direction is unambiguous and cannot flip sign, while being invariant to rigid-body Kabsch absorption. Localizing the distance on ~28 lid atoms plus the invariant core centroid avoids the per-atom gradient dilution that caused under-achievement.",
+      "expected_effect": "Achievement ratio should move from ~-8..-12 to ~0.6-1.0 with all positive CV changes tracking beta monotonically (PC1_beta_monotonicity >0.85); pocket lining_Rg and ligand_com disp should increase coherently with beta (opening); pass_rate should recover toward >0.9 with clash/break <0.1; min_ess should rise above 1.0 now that fk_ll_weight=0 and 8 particles/beta are used."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 2
+    },
+    "beta_values": [
+      1.0,
+      2.0,
+      3.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 8,
+      "gamma_mode": "always_nonzero",
+      "tstart": 12,
+      "tstop": 10
+    },
+    "validation_report": {
+      "name": "lid_core_radial_opening",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 8.090835999610135,
+      "grad_norm": 0.2902286946773529,
+      "ref_cv_value": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 1.164,
+      "rmsf_pocket_fraction": 0.1816,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.924,
+        "lining_rg_by_beta": {
+          "1": 8.175,
+          "2": 8.356,
+          "3.5": 8.794
+        },
+        "ligand_com_disp_by_beta": {
+          "1": 1.179,
+          "2": 1.597,
+          "3.5": 2.827
+        }
+      }
+    }
+  }
+]

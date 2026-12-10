@@ -77,6 +77,13 @@ def validate_action(
         errors.append(
             f"steering.tstart={sc.tstart} exceeds num_sampling_steps={sc.num_sampling_steps}."
         )
+    if sc.alpha > 0.0 and sc.num_sampling_steps >= 20 and (sc.tstart - sc.tstop) < 5:
+        errors.append(
+            f"Guidance window [tstart={sc.tstart}, tstop={sc.tstop}] covers only {sc.tstart - sc.tstop + 1} "
+            f"step(s) out of {sc.num_sampling_steps}. Reverse step rev_t counts DOWN from num_sampling_steps "
+            f"(high noise, global motion) to 1 (low noise, local refinement); typically set tstart={sc.num_sampling_steps} "
+            f"and tstop=2..8."
+        )
     if sc.grad_clip_norm is not None and sc.grad_clip_norm <= 0.0:
         errors.append(f"steering.grad_clip_norm must be positive or None, got {sc.grad_clip_norm}.")
     if sc.num_particles > 64:
@@ -116,6 +123,11 @@ def validate_action(
 
     seen_names: set[str] = set()
     for cv in action.cvs:
+        if cv.cv_type != "rmsd":
+            errors.append(
+                f"CV '{cv.name}' uses unsupported built-in cv_type='{cv.cv_type}'. "
+                "Only 'rmsd' is built in; implement protein-specific CVs via `custom_cv`."
+            )
         if cv.name in seen_names:
             errors.append(f"Duplicate CV name: '{cv.name}'.")
         seen_names.add(cv.name)
@@ -126,24 +138,40 @@ def validate_action(
             )
 
         if valid_res_set is not None:
-            for key in ("subset_residues", "align_residues", "group_a_residues", "group_b_residues", "lining_residues"):
+            for key in ("subset_residues", "align_residues"):
                 if key in cv.params and cv.params[key] is not None:
                     _check_residue_ids(cv.params[key], valid_res_set, f"CV '{cv.name}'.{key}", errors)
-
-        if ctx is not None and cv.cv_type == "pocket_volume_proxy":
-            has_lining = (ctx.lining_idx is not None and ctx.lining_idx.numel() > 0) or (
-                "lining_residues" in cv.params and cv.params["lining_residues"]
-            )
-            if not has_lining:
-                errors.append(
-                    f"CV '{cv.name}' (pocket_volume_proxy) requires ligand lining atoms or explicit `lining_residues`."
-                )
 
     if action.custom_cv is not None:
         if action.custom_cv.name in seen_names:
             errors.append(f"Duplicate CV name with custom_cv: '{action.custom_cv.name}'.")
         if not action.custom_cv.source_code.strip():
             errors.append("custom_cv.source_code must not be empty.")
+        if (
+            action.custom_cv.potential.kind == "flat_bottom"
+            and action.custom_cv.potential.low > action.custom_cv.potential.high
+        ):
+            errors.append(
+                f"custom_cv '{action.custom_cv.name}' flat_bottom potential has "
+                f"low={action.custom_cv.potential.low} > high={action.custom_cv.potential.high}."
+            )
+
+    # Check beta_values compatibility with primary CV potential form
+    if action.beta_values:
+        if action.custom_cv is not None and action.custom_cv.potential.kind == "harmonic":
+            primary_pot = action.custom_cv.potential
+        elif action.cvs:
+            primary_pot = action.cvs[0].potential
+        elif action.custom_cv is not None:
+            primary_pot = action.custom_cv.potential
+        else:
+            primary_pot = None
+        if primary_pot is not None and primary_pot.kind != "harmonic":
+            errors.append(
+                f"`beta_values` sweeps harmonic target `beta`, but primary CV uses "
+                f"potential.kind='{primary_pot.kind}'. Either set primary potential.kind='harmonic' "
+                f"or set `beta_values=None`."
+            )
 
     # Helpful soft warnings for 16 GB VRAM & global RMSD stability
     if ctx is not None and ctx.num_protein_residues >= 350 and sc.micro_batch_size > 2 and sc.mode != "direct_x0":

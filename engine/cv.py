@@ -195,244 +195,6 @@ class RMSDCollectiveVariable(CollectiveVariable):
         return torch.sqrt(msd + self.eps)
 
 
-class DomainDistanceCV(CollectiveVariable):
-    """Euclidean distance between centers of mass of two residue/atom groups."""
-
-    def __init__(
-        self,
-        name: str = "domain_distance",
-        group_a_residues: Optional[Sequence[int]] = None,
-        group_b_residues: Optional[Sequence[int]] = None,
-        group_a_chain_id: Optional[int] = None,
-        group_b_chain_id: Optional[int] = None,
-        group_a_atom_indices: Optional[Sequence[int]] = None,
-        group_b_atom_indices: Optional[Sequence[int]] = None,
-        use_ca_only: bool = True,
-        eps: float = 1e-8,
-    ) -> None:
-        super().__init__(name=name)
-        self.group_a_residues = list(group_a_residues) if group_a_residues is not None else None
-        self.group_b_residues = list(group_b_residues) if group_b_residues is not None else None
-        self.group_a_chain_id = group_a_chain_id
-        self.group_b_chain_id = group_b_chain_id
-        self.group_a_atom_indices = (
-            list(group_a_atom_indices) if group_a_atom_indices is not None else None
-        )
-        self.group_b_atom_indices = (
-            list(group_b_atom_indices) if group_b_atom_indices is not None else None
-        )
-        self.use_ca_only = use_ca_only
-        self.eps = float(eps)
-
-    def _select_indices(
-        self,
-        ctx: ProteinContext,
-        residues: Optional[Sequence[int]],
-        chain_id: Optional[int],
-        atom_indices: Optional[Sequence[int]],
-        device: torch.device,
-    ) -> Tensor:
-        if atom_indices is not None:
-            idx = torch.tensor(atom_indices, dtype=torch.long, device=device)
-        elif residues is not None:
-            if self.use_ca_only:
-                idx = ctx.residue_ca_indices(residues, chain_id=chain_id).to(device)
-            else:
-                mask = ctx.residue_atom_mask(residues, chain_id=chain_id).to(device)
-                idx = torch.where(mask)[0]
-        else:
-            msg = "DomainDistanceCV requires either residue lists or atom index lists for both groups."
-            raise ValueError(msg)
-        if idx.numel() == 0:
-            msg = f"Empty atom selection in DomainDistanceCV({self.name})."
-            raise ValueError(msg)
-        return idx
-
-    def compute(
-        self,
-        coords: Tensor,
-        ref_coords: Optional[Tensor],  # noqa: ARG002
-        ctx: ProteinContext,
-    ) -> Tensor:
-        device = coords.device
-        idx_a = self._select_indices(
-            ctx, self.group_a_residues, self.group_a_chain_id, self.group_a_atom_indices, device
-        )
-        idx_b = self._select_indices(
-            ctx, self.group_b_residues, self.group_b_chain_id, self.group_b_atom_indices, device
-        )
-        com_a = coords[:, idx_a, :].mean(dim=-2)  # [B, 3]
-        com_b = coords[:, idx_b, :].mean(dim=-2)  # [B, 3]
-        diff = com_a - com_b
-        return torch.sqrt((diff * diff).sum(dim=-1) + self.eps)
-
-
-class PocketVolumeProxyCV(CollectiveVariable):
-    """Differentiable pocket volume proxy via radius of gyration / radial expansion.
-
-    Measures the radius of gyration (or mean radial distance) of pocket lining
-    atoms (``lining_idx`` or custom residue selection) relative to either the
-    ligand COM (if present and ``center_mode='ligand'``) or the lining COM.
-    """
-
-    def __init__(
-        self,
-        name: str = "pocket_volume_proxy",
-        lining_residues: Optional[Sequence[int]] = None,
-        chain_id: Optional[int] = None,
-        metric: str = "rg",
-        center_mode: str = "auto",
-        eps: float = 1e-8,
-    ) -> None:
-        super().__init__(name=name)
-        if metric not in ("rg", "mean_radius"):
-            msg = f"Unsupported PocketVolumeProxyCV metric: {metric}"
-            raise ValueError(msg)
-        if center_mode not in ("auto", "lining", "ligand"):
-            msg = f"Unsupported center_mode: {center_mode}"
-            raise ValueError(msg)
-        self.lining_residues = list(lining_residues) if lining_residues is not None else None
-        self.chain_id = chain_id
-        self.metric = metric
-        self.center_mode = center_mode
-        self.eps = float(eps)
-
-    def compute(
-        self,
-        coords: Tensor,
-        ref_coords: Optional[Tensor],  # noqa: ARG002
-        ctx: ProteinContext,
-    ) -> Tensor:
-        device = coords.device
-        if self.lining_residues is not None:
-            # Prefer CB indices for lining residues
-            prot_res = (
-                ctx.prot_res_id if ctx.prot_res_id is not None else ctx.atom_res_id[ctx.ca_idx]
-            ).to(device)
-            res_set = torch.tensor(self.lining_residues, dtype=torch.long, device=device)
-            sel = torch.isin(prot_res, res_set)
-            if self.chain_id is not None:
-                prot_ch = (
-                    ctx.prot_res_chain_id
-                    if ctx.prot_res_chain_id is not None
-                    else ctx.atom_chain_id[ctx.ca_idx]
-                ).to(device)
-                sel = sel & (prot_ch == int(self.chain_id))
-            idx = ctx.cb_idx.to(device)[sel]
-        elif ctx.lining_idx is not None and ctx.lining_idx.numel() > 0:
-            idx = ctx.lining_idx.to(device)
-        else:
-            msg = "PocketVolumeProxyCV requires ctx.lining_idx or explicit lining_residues."
-            raise ValueError(msg)
-
-        if idx.numel() == 0:
-            msg = f"Empty lining selection in PocketVolumeProxyCV({self.name})."
-            raise ValueError(msg)
-
-        lining_xyz = coords[:, idx, :]  # [B, N_l, 3]
-        use_lig_center = (
-            self.center_mode == "ligand"
-            or (self.center_mode == "auto" and ctx.lig_idx.numel() > 0)
-        )
-        if use_lig_center and ctx.lig_idx.numel() > 0:
-            center = coords[:, ctx.lig_idx.to(device), :].mean(dim=-2, keepdim=True)  # [B, 1, 3]
-        else:
-            center = lining_xyz.mean(dim=-2, keepdim=True)  # [B, 1, 3]
-
-        r_sq = (lining_xyz - center).pow(2).sum(dim=-1)  # [B, N_l]
-        if self.metric == "rg":
-            return torch.sqrt(r_sq.mean(dim=-1) + self.eps)
-        return torch.sqrt(r_sq + self.eps).mean(dim=-1)
-
-
-class LiningSoftContactCV(CollectiveVariable):
-    """Smooth alignment-free contact count over critical CB-CB pocket lining pairs.
-
-    Computes ``sum_{(i, j)} 1 / (1 + exp((d_ij - r0) / sigma))`` which avoids
-    Kabsch alignment coupling and smoothly decreases as a cryptic pocket opens.
-    """
-
-    def __init__(
-        self,
-        name: str = "lining_soft_contact",
-        pair_atom_indices: Optional[Sequence[tuple[int, int]]] = None,
-        lining_residues: Optional[Sequence[int]] = None,
-        chain_id: Optional[int] = None,
-        r0: float = 8.0,
-        sigma: float = 1.0,
-        min_seq_sep: int = 3,
-        eps: float = 1e-8,
-    ) -> None:
-        super().__init__(name=name)
-        self.pair_atom_indices = (
-            [(int(i), int(j)) for i, j in pair_atom_indices]
-            if pair_atom_indices is not None
-            else None
-        )
-        self.lining_residues = list(lining_residues) if lining_residues is not None else None
-        self.chain_id = chain_id
-        self.r0 = float(r0)
-        self.sigma = float(sigma)
-        self.min_seq_sep = int(min_seq_sep)
-        self.eps = float(eps)
-
-    def _resolve_pairs(self, ctx: ProteinContext, device: torch.device) -> tuple[Tensor, Tensor]:
-        if self.pair_atom_indices is not None:
-            pairs = torch.tensor(self.pair_atom_indices, dtype=torch.long, device=device)
-            return pairs[:, 0], pairs[:, 1]
-
-        if self.lining_residues is not None:
-            prot_res = (
-                ctx.prot_res_id if ctx.prot_res_id is not None else ctx.atom_res_id[ctx.ca_idx]
-            ).to(device)
-            res_set = torch.tensor(self.lining_residues, dtype=torch.long, device=device)
-            sel = torch.isin(prot_res, res_set)
-            if self.chain_id is not None:
-                prot_ch = (
-                    ctx.prot_res_chain_id
-                    if ctx.prot_res_chain_id is not None
-                    else ctx.atom_chain_id[ctx.ca_idx]
-                ).to(device)
-                sel = sel & (prot_ch == int(self.chain_id))
-            idx = ctx.cb_idx.to(device)[sel]
-        elif ctx.lining_idx is not None and ctx.lining_idx.numel() >= 2:
-            idx = ctx.lining_idx.to(device)
-        else:
-            msg = "LiningSoftContactCV requires pair_atom_indices, lining_residues, or ctx.lining_idx."
-            raise ValueError(msg)
-
-        N = int(idx.numel())
-        if N < 2:
-            msg = f"LiningSoftContactCV({self.name}) needs at least 2 atoms, got {N}."
-            raise ValueError(msg)
-
-        ii, jj = torch.triu_indices(N, N, offset=1, device=device)
-        a_i = idx[ii]
-        a_j = idx[jj]
-
-        if self.min_seq_sep > 0:
-            ch = ctx.atom_chain_id.to(device)
-            rid = ctx.atom_res_id.to(device)
-            keep = (ch[a_i] != ch[a_j]) | (torch.abs(rid[a_i] - rid[a_j]) >= self.min_seq_sep)
-            if keep.any():
-                a_i = a_i[keep]
-                a_j = a_j[keep]
-        return a_i, a_j
-
-    def compute(
-        self,
-        coords: Tensor,
-        ref_coords: Optional[Tensor],  # noqa: ARG002
-        ctx: ProteinContext,
-    ) -> Tensor:
-        a_i, a_j = self._resolve_pairs(ctx, coords.device)
-        diff = coords[:, a_i, :] - coords[:, a_j, :]  # [B, P_pairs, 3]
-        dist = torch.sqrt((diff * diff).sum(dim=-1) + self.eps)  # [B, P_pairs]
-        # 1 / (1 + exp((d - r0)/sigma)) = sigmoid(-(d - r0)/sigma)
-        contacts = torch.sigmoid(-(dist - self.r0) / max(self.sigma, 1e-6))
-        return contacts.sum(dim=-1)
-
-
 class CustomCVWrapper(CollectiveVariable):
     """Wraps an Agent-generated ``custom_cv(coords, ref_coords, ctx)`` with sandbox checks."""
 
@@ -452,8 +214,10 @@ class CustomCVWrapper(CollectiveVariable):
         sample_coords: Tensor,
         ref_coords: Optional[Tensor],
         ctx: ProteinContext,
+        check_se3_invariance: bool = True,
+        se3_tol: float = 2e-2,
     ) -> dict[str, Any]:
-        """Run sandbox verification on shape, finiteness, autograd differentiability, and speed."""
+        """Run sandbox verification on shape, finiteness, autograd, SE(3) invariance, and speed."""
         test_coords = sample_coords.detach().clone().float().requires_grad_(True)
         B = int(test_coords.shape[0])
         tgt = ref_coords if ref_coords is not None else ctx.ref_coords
@@ -489,12 +253,44 @@ class CustomCVWrapper(CollectiveVariable):
             )
             raise TimeoutError(msg)
 
+        # Verify SE(3) invariance (Boltz-2 applies random rigid rotations/translations every step)
+        se3_max_diff = 0.0
+        if check_se3_invariance:
+            with torch.no_grad():
+                dev = test_coords.device
+                # Fixed deterministic proper rotation matrix (det=+1) + translation
+                ang1, ang2 = 1.13, -0.77
+                c1, s1 = float(torch.cos(torch.tensor(ang1))), float(torch.sin(torch.tensor(ang1)))
+                c2, s2 = float(torch.cos(torch.tensor(ang2))), float(torch.sin(torch.tensor(ang2)))
+                Rz = torch.tensor([[c1, -s1, 0.0], [s1, c1, 0.0], [0.0, 0.0, 1.0]], device=dev)
+                Rx = torch.tensor([[1.0, 0.0, 0.0], [0.0, c2, -s2], [0.0, s2, c2]], device=dev)
+                R = Rz @ Rx
+                trans = torch.tensor([13.7, -8.4, 5.2], device=dev).view(1, 1, 3)
+                rot_coords = test_coords.detach() @ R.T + trans
+                out_rot = self.fn(rot_coords, tgt, ctx)
+                scale_ref = out.detach().abs().max().clamp(min=1.0)
+                se3_max_diff = float((out_rot - out.detach()).abs().max().item())
+                if se3_max_diff > se3_tol * float(scale_ref.item()):
+                    msg = (
+                        f"Custom CV '{self.name}' is NOT SE(3) rotation/translation invariant "
+                        f"(max delta={se3_max_diff:.4f} under rigid transform). "
+                        "Boltz-2 applies random SE(3) augmentation every diffusion step; "
+                        "use internal distances/angles or call `differentiable_rigid_align(coords, ref_coords, ...)` first."
+                    )
+                    raise ValueError(msg)
+
+        with torch.no_grad():
+            ref_val = self.fn(tgt.detach().float().unsqueeze(0).to(test_coords.device), tgt.to(test_coords.device), ctx)
+            ref_cv_val = float(ref_val[0].item()) if torch.isfinite(ref_val).all() else float("nan")
+
         self._validated = True
         return {
             "name": self.name,
             "shape": tuple(out.shape),
             "elapsed_ms": elapsed_ms,
             "grad_norm": float(grad.norm().item()),
+            "ref_cv_value": ref_cv_val,
+            "se3_max_diff": se3_max_diff,
         }
 
     def compute(
@@ -584,17 +380,14 @@ class CompositePotential:
 
 
 def build_cv_from_spec(spec: CVSpec) -> CollectiveVariable:
-    """Instantiate a built-in ``CollectiveVariable`` from a serializable ``CVSpec``."""
+    """Instantiate the built-in RMSD ``CollectiveVariable`` from a serializable ``CVSpec``."""
     params = dict(spec.params)
     if spec.cv_type == "rmsd":
         return RMSDCollectiveVariable(name=spec.name, **params)
-    if spec.cv_type == "domain_distance":
-        return DomainDistanceCV(name=spec.name, **params)
-    if spec.cv_type == "pocket_volume_proxy":
-        return PocketVolumeProxyCV(name=spec.name, **params)
-    if spec.cv_type == "lining_soft_contact":
-        return LiningSoftContactCV(name=spec.name, **params)
-    msg = f"Unsupported CVSpec.cv_type: {spec.cv_type}"
+    msg = (
+        f"Unsupported built-in CVSpec.cv_type: '{spec.cv_type}'. "
+        "Only default 'rmsd' is built in; define protein-specific CVs via `custom_cv`."
+    )
     raise ValueError(msg)
 
 

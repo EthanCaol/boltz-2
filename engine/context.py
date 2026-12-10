@@ -406,6 +406,27 @@ class ProteinContext:
             sel = sel & (prot_chains == int(chain_id))
         return self.ca_idx[sel]
 
+    def residue_cb_indices(
+        self,
+        residues: Sequence[int],
+        chain_id: Optional[int] = None,
+    ) -> Tensor:
+        """Return atom indices of CB (Gly -> CA) atoms for the requested 1-based residue IDs."""
+        if self.prot_res_id is None:
+            prot_res_ids = self.atom_res_id[self.ca_idx]
+        else:
+            prot_res_ids = self.prot_res_id
+        res_set = torch.tensor(list(residues), dtype=torch.long, device=self.device)
+        sel = torch.isin(prot_res_ids, res_set)
+        if chain_id is not None:
+            prot_chains = (
+                self.prot_res_chain_id
+                if self.prot_res_chain_id is not None
+                else self.atom_chain_id[self.ca_idx]
+            )
+            sel = sel & (prot_chains == int(chain_id))
+        return self.cb_idx[sel]
+
 
 def build_protein_context(
     feats: dict[str, Any],

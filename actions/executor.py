@@ -19,7 +19,7 @@ from engine.cv import (
     WeightedCVTerm,
     build_potential_from_specs,
 )
-from engine.filtering import FilterConfig
+from engine.filtering import FilterConfig, evaluate_physical_filters
 from engine.runner import Boltz2GuidedRunner, TrunkCache
 from engine.schedules import ConstantSchedule, build_schedule
 
@@ -77,11 +77,11 @@ def compile_action(
         run_ctx.pae_blocks = ctx.pae_blocks
         run_ctx.anm_modes = ctx.anm_modes
 
-    # Build CompositePotential from built-in CVSpecs + optional Layer-2 custom_cv plugin
+    # Build CompositePotential: place custom_cv FIRST when it is harmonic or sole CV,
+    # so `beta_values` naturally sweeps the primary harmonic CV.
     terms: list[WeightedCVTerm] = []
-    if action.cvs:
-        terms.extend(build_potential_from_specs(action.cvs).terms)
-
+    builtin_terms = build_potential_from_specs(action.cvs).terms if action.cvs else []
+    custom_term: Optional[WeightedCVTerm] = None
     custom_report: Optional[dict[str, Any]] = None
     if action.custom_cv is not None:
         wrapper, custom_report = compile_and_validate_custom_cv(
@@ -95,13 +95,21 @@ def compile_action(
             if action.custom_cv.weight_schedule is not None
             else ConstantSchedule(action.custom_cv.weight)
         )
-        terms.append(
-            WeightedCVTerm(
-                cv=wrapper,
-                potential_form=action.custom_cv.potential,
-                weight_schedule=sched,
-            )
+        custom_term = WeightedCVTerm(
+            cv=wrapper,
+            potential_form=action.custom_cv.potential,
+            weight_schedule=sched,
         )
+
+    if custom_term is not None and (
+        not builtin_terms or action.custom_cv.potential.kind == "harmonic"  # type: ignore[union-attr]
+    ):
+        terms.append(custom_term)
+        terms.extend(builtin_terms)
+    else:
+        terms.extend(builtin_terms)
+        if custom_term is not None:
+            terms.append(custom_term)
 
     potential = CompositePotential(terms) if terms else None
     primary_cv_name = terms[0].cv.name if terms else None
@@ -206,6 +214,13 @@ class ActionExecutor:
                 for beta_f, res in results_by_beta.items():
                     res.confidence = self.runner.score_confidence(
                         cache, res.coords, offload_after=False
+                    )
+                    res.filter_report = evaluate_physical_filters(
+                        coords=res.coords,
+                        ctx=plan.ctx_for_run,
+                        plddt=res.confidence.get("plddt"),
+                        ref_plddt=cache.ref_plddt,
+                        config=self.filter_config,
                     )
                 if plan.steering_config.offload_trunk_to_cpu:
                     self.runner._set_stage_residency("diffusion")  # noqa: SLF001
