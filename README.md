@@ -29,7 +29,7 @@ boltz-2/
 - **最小侵入上游改动**：仅在 `src/boltz/model/modules/transformersv2.py` 开启推理期非重入激活检查点（`use_reentrant=False`），并在 `src/boltz/model/models/boltz2.py` 增加 `compute_trunk_and_conditioning()` 单次 Trunk 缓存入口。
 - **仅保留默认 RMSD 内置势**：`engine/cv.py` 移除了所有预置专用启发式 CV（不向模型泄漏 `lining_contact` 等先验公式），仅保留 `RMSDCollectiveVariable` 与 `CustomCVWrapper`，强制让 LLM 根据具体蛋白解剖结构从第一性原理编写可微 PyTorch 集合变量 `def custom_cv(coords, ref_coords, ctx) -> Float[B]`。
 - **蛋白专属 CV 仓库**（`custom_cvs/`）：每轮通过沙盒审计的 LLM 势函数自动归档至 `custom_cvs/<target_id>/round_XX_<cv_name>.py` 与 `index.json`，附带完整 Rationale、校验指标与采样诊断摘要，可直接重载复用。
-- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）。
+- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）；提供单次加载 `boltz2_aff.ckpt` 串行批量打分的 `score_affinity()` / `score_affinity_batch()`（自动为 FASTA 蛋白-配体输入补齐 `AffinityInfo` 与 RDKit 分子量）。
 
 ### 2. 无泄漏感知诊断（`perception/` — Input）
 - **静态与动力学解剖**（`perception/anatomy.py`、`perception/anm.py`、`perception/pocket.py`）：
@@ -76,6 +76,12 @@ boltz-2/
 
 > **核心结论**：在全部 **5/5** 个跨架构体系上，零泄漏 LLM Agent 自主设计的蛋白专属可微 CV 均在目标构象发现能力或物理质量上稳定优于固定启发式 `lining_contact`，其中双叶裂隙（`P19491`、`P0AEX9`）、单域变构口袋（`P62593`）与三域大尺度开合（`P69441`）尤为显著。
 
+- **Binding Affinity 串行显存切换 GPU 验收（`engine.score_affinity_batch`）**：
+  - 在 `P62593`（TEM-1 + `CBT`）上卸载 `boltz2_conf` 后单次加载 `boltz2_aff.ckpt` 串行评估 3 个构象仅耗时 **`39.1 s`**，峰值显存 **`7,050 MB`**（16 GB GPU 无压力，退出自动释放显存）；
+  - `affinity_probability_binary` 准确区分默认 Holo 态（`0.2648`）> LLM 闭合 Apo 态（`0.2518`）> 过度张开态（`0.2416`）。
+- **纯 Apo（无配体）端到端闭环验收（`P62593_apo`，纯序列 `1jwp.fasta`）**：
+  - `detect_apo_cavities()` 在无配体条件下自动检出 376 Å³ 包埋空腔并回填 `ctx.lining_idx`；LLM 两轮均零重试通过沙盒，[round_01_rim_gate_aperture.py](custom_cvs/P62593_apo/round_01_rim_gate_aperture.py) 与 [round_02_hinge_gate_aperture_v2.py](custom_cvs/P62593_apo/round_02_hinge_gate_aperture_v2.py) 均达 **`100%` 物理通过率**、`PC1_beta_spearman=1.0` 且零 SMC 退化（同时观察到无配体高置信 Apo 态能垒极高，需更大梯度上限 `grad_clip_norm` 与 `alpha` 才能大幅撬开纯 Apo 疏水螺旋）。
+
 ---
 
 ## 快速开始
@@ -120,7 +126,9 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **多体系隐秘口袋批量基准与 Affinity 闭环验收**：扩展至 `P0AEX9`（MBP）、`P69441`（腺苷酸激酶）、`Q16539`（p38 MAPK）等多元体系，形成系统化多蛋白对比榜单，并完成 `score_affinity()` 串行显存切换的端到端 GPU 验收。
+1. **自动 `score_affinity_batch()` 闭环反馈**：在 `agent/orchestrator.py` 增加可选亲和力打分开关，将各 $\beta$ 代表构象的亲和力演化直接写入 `EnsembleDiagnosticReport` 指导次轮调优。
+2. **纯 Apo 高能垒隐秘口袋撬开策略**：针对纯 Apo 高置信蛋白（如 `1jwp.fasta` `pLDDT=0.98`），结合放宽 `grad_clip_norm`、多轮接力采样（`relay_ref_cif`）与跨蛋白 `CaseBase` 自动经验沉淀，进一步提升无配体盲开隐秘口袋的幅度。
+3. **动态 `native_knobs.method` 切换**：支持 Agent 切换 X-ray / NMR / MD 条件时自动触发轻量 `TrunkCache` 重建。
 
 ---
 

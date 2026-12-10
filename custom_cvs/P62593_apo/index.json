@@ -1,0 +1,144 @@
+[
+  {
+    "target_id": "P62593_apo",
+    "round_idx": 1,
+    "cv_name": "rim_gate_aperture",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P62593_apo/round_01_rim_gate_aperture.py",
+    "description": "Signed change (in Angstrom) of the mean Cbeta-Cbeta distance across the apo-cavity mouth of P62593: 7 residues of the N-terminal/100s rim (45,48,79,80,104,105,107) versus 14 residues of the C-terminal rim (191,192,194,210-214,241,242,243,245,248,249). Measures the hinge/breathing gate aperture of the 376 A^3 apo cavity; starts at 0.0 on the Boltz-2 reference so beta values are literal Angstrom openings (+) or closings (-).",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:26:34Z",
+    "rationale": {
+      "diagnosis": "P62593_apo is a single-domain 263-aa protein (mean PAE 1.84 A, pLDDT 0.981, pTM 0.976) with NO inter-domain PAE blocks, so the accessible alternative state is not a domain swap but an intra-domain hinge/cavity-breathing motion. ANM corroborates: mode 1 (w=0.28, 'cavity_breathing', hotspots 71-76, 85-91, 201-203) and mode 2 (w=0.27, collectivity 0.54, 'domain_hinge', hotspots 9-16, 82-91, 242-247) both act on the same distal rim that borders the apo pocket. The pocket ray-cast is burial=0.65 / openness=0.35 with SASA=1324 A^2 and a 376 A^3 cavity whose lining is split between an N-terminal/100s rim (45, 48, 79, 80, 104, 105, 107, 141-146) and a C-terminal rim (191-194, 210-218, 241-249), with critical CB-CB contacts across the mouth at 6.20-6.71 A (104-191 6.21, 191-210 6.31, 79-107 6.40, 45-210 6.71, 216-248 6.69, 211-218 6.56). These short cross-mouth Cbeta contacts mark the two rims of a closable gate, and the 242-247 ANM hotspot overlaps the C-terminal rim exactly. Isotropic global RMSD would waste force on 117 coil/surface residues and average out the cleft direction, so a bespoke rim-rim gap CV is required.",
+      "hypothesis": "The native functional transition of this apo enzyme is a hinge/breathing motion in which the C-terminal rim (191-249) rotates/separates away from the N-terminal+100s rim (45-107) about a pivot near the 82-91 ANM hotspot, opening (or closing) the 376 A^3 partially-open cavity. A differentiably computable, SE(3)-invariant collective variable is the mean Cbeta-Cbeta distance over all cross-rim pairs between the two rim sets (98 pairs): it is a pure internal-coordinate measure of the gate aperture, its gradient is distributed over both full rigid rims (so the motion is a coherent hinge rather than a single-loop distortion), and it starts exactly at 0.0 when referenced to Boltz-2's default prediction, making signed Angstrom beta targets directly interpretable. Because we cannot know a priori whether the unseen alternative state is more open or more closed than the default apo prediction (the default may already be partially open at openness=0.35), we sweep bidirectionally at +/-1 and +/-2 A.",
+      "expected_effect": "Particles at beta=+1.0/+2.0 should widen the rim-rim Cbeta gap by 1-2 A (cavity 1 volume up toward 450-550 A^3, SASA +100-250 A^2), while beta=-1.0/-2.0 should narrow the gate toward closure (burial up, openness down toward 0.2). RMSF should localize to the rim segments 79-107, 191-194 and 210-249 with hotspots matching ANM modes 1-2; core H/E residues should move <1.0 A (secondary structure preserved). Expect PCA of the 4x5=20 samples to separate into at least two discrete clusters along PC1 (>=60% variance) with >=80% geometric/physical pass rate in hybrid mode, and mean pLDDT retained above ~0.95."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.0,
+      -1.0,
+      1.0,
+      2.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 20,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "rim_gate_aperture",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 49.74205599864945,
+      "grad_norm": 0.5839080214500427,
+      "ref_cv_value": 2.86102294921875e-06,
+      "se3_max_diff": 9.5367431640625e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.278,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.809,
+        "lining_rg_by_beta": {
+          "-2": 9.471,
+          "-1": 9.622,
+          "1": 9.954,
+          "2": 10.176
+        },
+        "openness_by_beta": {
+          "-2": 0.012,
+          "-1": 0.028,
+          "1": 0.041,
+          "2": 0.059
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P62593_apo",
+    "round_idx": 2,
+    "cv_name": "hinge_gate_aperture_v2",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P62593_apo/round_02_hinge_gate_aperture_v2.py",
+    "description": "Signed change (Angstrom, starts at 0.0 on the Boltz-2 reference) of a blended hinge-gate aperture for the 376 A^3 apo cavity of P62593: 0.5 * mean Ca/Cb-Cb distance over all cross-mouth pairs between the N-side rim (45,48,79,80,104,105,107) and the C-side rim (191,192,194,210,211,212,213,214,241,242,243,245,248,249), plus 0.5 * the centroid-to-centroid distance between the two rim groups. The centroid term gives a coherent lever-arm that moves each rim as a rigid unit, reducing cancellation and gradient dilution seen with the pure 98-pair mean in round 1. Strictly SE(3)-invariant (internal distances only).",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:28:56Z",
+    "rationale": {
+      "diagnosis": "Round 1: rim_gate_aperture was directionally correct (PC1=72.1%, PC1_beta_monotonicity=1.00, lining_Rg 9.471/9.622/9.954/10.176 across beta -2/-1/+1/+2, openness 0.012-0.059 monotonic, PC1-ANM max_cos=0.655 vs mode 2 domain_hinge) and physically clean (pass=1.00, clash=0.00, break=0.00, pLDDT>=0.975), BUT achievement ratios were only 0.47/0.45/0.45/0.52 (actual -0.93,-0.45,+0.45,+1.04 A for beta -2,-1,+1,+2) -> flag under_achieved_beta. Global Ca RMSF is just 0.28 A with 61% of the signal in the coil-rich segment 67-92 (mean 0.61 A, peak 1.12 A), i.e. hinge motion is partially dissipating into one flexible rim loop instead of separating the two gate rims coherently. Physical headroom is essentially untouched (zero clashes), so stronger steering is safe.",
+      "hypothesis": "The dominant collective motion (ANM mode 2, domain_hinge, hotspots 82-91/242-247/9-16; mode 1 cavity_breathing at 85-91/201-203) is a genuine two-rim breathing/hinge of the 376 A^3 apo cavity, and the CB-CB gate aperture is the correct collective coordinate. The amplitude shortfall is a gradient-strength problem on a 263-aa protein: alpha=20 with boltz2_default gamma and 98-pair averaging leaves per-atom gradients too weak once the denoiser reasserts the reference basin in the final low-noise steps. Fix: (1) reformulate the CV as 0.5*mean cross-rim CB-CB distance + 0.5*rim-centroid separation (Ka=7 vs Kb=14 atoms) so the 'lever arm' term drives the whole rim rigidly and is less cancelation-prone than a pure 98-pair mean; (2) raise alpha to 45 with cosine_log decay and keep gamma always_nonzero down to tstop=2 so the potential survives the conformational-separation phase; (3) widen beta to +/-2 and +/-4 A so the boosted gradient converts into genuinely larger gate excursions rather than saturating at ~1 A.",
+      "expected_effect": "Achievement ratio should rise from ~0.45-0.52 to 0.7-0.9 (i.e. actual apertures of roughly +/-1.5 to +/-3.5 A at beta +/-2/+/-4), RMSF should increase from 0.28 A to ~0.6-1.0 A while becoming more evenly distributed between the N-side rim (45-48,104-107) and C-side rim (191-194,210-214,241-249) rather than dominated by loop 67-92; lining_Rg should spread from 9.47-10.18 A to roughly 9.2-10.7 A with openness reaching ~0.08-0.15 at beta=4; PC1 should stay >=70% with monotonicity 1.0 and PC1-ANM cos rising above 0.65; physical pass rate should stay >=0.9 (clash/break 0, pLDDT >=0.96) thanks to hybrid native potentials and grad_clip 1.5."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -4.0,
+      -2.0,
+      2.0,
+      4.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 45,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 2
+    },
+    "validation_report": {
+      "name": "hinge_gate_aperture_v2",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 7.893078000051901,
+      "grad_norm": 0.6036427617073059,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 9.5367431640625e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.215,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.809,
+        "lining_rg_by_beta": {
+          "-4": 9.592,
+          "-2": 9.697,
+          "2": 9.94,
+          "4": 10.033
+        },
+        "openness_by_beta": {
+          "-4": 0.023,
+          "-2": 0.029,
+          "2": 0.018,
+          "4": 0.036
+        }
+      }
+    }
+  }
+]

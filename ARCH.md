@@ -6,36 +6,39 @@
 
 ## 一、全局架构与数据流总览
 
-本仓库在官方 **Boltz-2**（`boltz 2.2.1`，`src/boltz/`）之上解耦构建了 5 个顶层模块（总计 ~8,200 行 Python 代码 + 33 项自动化测试），形成完整的 **Input (`perception/`) → Context (`knowledge/`) → [待接入 `agent/`] → Output (`actions/`) → Execution (`engine/`)** 闭环，并将依赖实验 Apo/Holo 结构的评估严格隔离在 **`benchmarks/`** 内：
+本仓库在官方 **Boltz-2**（`boltz 2.2.1`，`src/boltz/`）之上解耦构建了 7 个顶层模块（含 `37` 项 CPU 自动化测试），形成完整的 **Input (`perception/`) → Context (`knowledge/`) → Reasoning (`agent/`) → Output (`actions/` + `custom_cvs/`) → Execution (`engine/`)** 全自动闭环，并将依赖实验 Apo/Holo 结构的评估严格隔离在 **`benchmarks/`** 内：
 
 ```mermaid
 flowchart TD
     Seq["输入序列 / 配体 YAML / FASTA"] --> Runner["engine/runner.py: Boltz2GuidedRunner"]
     Runner --> Trunk["TrunkCache (单次前向缓存) + 默认参考结构"]
     Trunk --> Ctx["engine/context.py: ProteinContext"]
-    Ctx --> Percep["perception/: StaticAnatomyReport + ANM + Pocket"]
-    Percep -->|"注入 pae_blocks / anm_modes"| Ctx
-    Percep --> Know["knowledge/: ContextAssembler (Playbook + Memory + CaseBase)"]
-    Know -->|"AgentContextBundle (JSON/MD)"| Agent["agent/ (待实现: LLM 编排循环)"]
-    Agent -->|"SamplingAction (JSON Tool Call)"| Act["actions/: Validator + AST Sandbox + ActionExecutor"]
+    Ctx --> Percep["perception/: StaticAnatomy + Fiedler Lobes + ANM + Pocket/Apo-Cavity"]
+    Percep -->|"注入 pae_blocks / anm_modes / geometric_lobes / lining_idx"| Ctx
+    Percep --> Know["knowledge/: ContextAssembler (无偏置 Playbook + Memory + CaseBase)"]
+    Know -->|"AgentContextBundle (JSON/MD)"| Agent["agent/: OpenAICompatibleLLMClient + AdaptiveSamplingAgent"]
+    Agent -->|"SamplingAction (Tool Call + custom_cv)"| Act["actions/: Validator + AST/SE(3)/Grad Sandbox + ActionExecutor"]
+    Act -->|"归档蛋白专属 CV"| Store["custom_cvs/<target_id>/round_XX_*.py"]
     Act -->|"SteeringConfig + CompositePotential"| Sampler["engine/sampler.py: GuidedAtomDiffusionSampler"]
     Sampler -->|"全原子/Cα .npz + .cif + metadata"| Disk["磁盘落盘 (AGENTS.md 约束 5)"]
-    Disk --> Ens["perception/ensemble.py: EnsembleDiagnosticReport"]
+    Disk --> Ens["perception/ensemble.py: EnsembleDiagnosticReport (含逐 β 质量/开放度)"]
     Ens --> Know
-    Disk -.->|"仅事后评估, 严禁回流推理"| Bench["benchmarks/plotting.py (对照实验 Apo/Holo .cif)"]
+    Disk -.->|"仅事后评估, 严禁回流推理"| Bench["benchmarks/: evaluate_cryptic + run_cryptic_suite"]
 ```
 
 ### 顶层模块规模与严格边界
 
-| 目录 | 定位 | 代码行数 | 无泄漏边界要求 |
-| :--- | :--- | :---: | :--- |
+| 目录 | 定位 | 核心组件 | 无泄漏边界要求 |
+| :--- | :--- | :--- | :--- |
 | `src/boltz/` | 官方 Boltz-2 基座 | 仅改 2 文件 `+22/-1` 行 | 保持最小侵入，不堆业务代码 |
-| `engine/` | ConforMix 引导采样引擎 | ~3,880 行 | 严禁读取实验 Apo/Holo 结构作势函数输入 |
-| `perception/` | `[Input]` 静态解剖与系综诊断 | ~1,602 行 | 严格只用推理期可得信息（预测结构、pLDDT/PAE/PDE/Affinity、ANM、口袋几何） |
-| `actions/` | `[Output]` 动作协议、校验器与沙盒 | ~913 行 | 所有动作必须含 `Rationale`，自定义代码必须过 AST + 运行时梯度沙盒 |
-| `knowledge/` | `[Context]` 原理、Playbook、记忆与案例库 | ~1,010 行 | `CaseBase` 检索仅使用推理期结构指纹（`CaseFingerprint`） |
-| `benchmarks/` | 独立事后评估与绘图 | ~736 行 | **唯一允许读取实验 Apo/Holo `.cif` 的目录** |
-| `tests/` | 单元测试与回归测试 | 33 项测试 | `pytest` 3.7s 内跑完 CPU 全套校验 |
+| `engine/` | ConforMix 引导采样引擎 | 仅保留默认 `RMSD` + `CustomCVWrapper`、`fk_log_g_clip`、`score_affinity_batch` | 严禁读取实验 Apo/Holo 结构作势函数输入 |
+| `perception/` | `[Input]` 静态解剖与系综诊断 | DSSP、PAE、Fiedler 谱叶瓣、集体 ANM 过滤、配体/纯 Apo 空腔探测、逐 β 诊断 | 严格只用推理期可得信息 |
+| `actions/` | `[Output]` 动作协议与安全沙盒 | `SamplingAction`、AST + SE(3) + Autograd 沙盒、窗口校验、`ActionExecutor` | 强制 `Rationale`，自定义代码必过四重沙盒 |
+| `knowledge/` | `[Context]` 第一性原理与记忆 | 无 CV 公式泄漏物理原理、Playbook、`WorkingMemory`、`CaseBase` | 不向 LLM 泄漏预置启发式 CV 公式 |
+| `custom_cvs/` | 蛋白专属 CV 源码仓库 | `CustomCVStore` 按 `<target_id>/round_XX_<name>.py` + `index.json` 归档 | 仅存储由推理期解剖驱动生成的可微代码 |
+| `agent/` | LLM 闭环编排器 | Magpie/OpenAI 兼容客户端（本地代理绕过、5xx 退避）、自愈重试循环、CLI | 零泄漏运行，首轮强制双向探索 |
+| `benchmarks/` | 独立事后评估与多蛋白套件 | `plotting.py`、`evaluate_cryptic.py`、`run_cryptic_suite.py` | **唯一允许读取实验 Apo/Holo `.cif` 的目录** |
+| `tests/` | 单元测试与回归测试 | `37` 项 CPU 测试 | `pytest` 3.5s 内跑完 |
 
 ---
 
@@ -286,9 +289,17 @@ flowchart TD
 | 117 aa + 小分子 | `960` | `hybrid` (`PocketVolumeProxyCV + LiningSoftContactCV`) | `1,231 MB` | `14.0 s` (`T=50, P=2`) | 口袋 $R_g$: `7.29 → 8.80 Å`（目标 `8.79 Å`），接触 `5.21 → 4.36` |
 | 384 aa + 小分子 | `2,976` | `tds_backprop / hybrid` (`T=20, P=2–3, mbs=1`) | `1,824 MB` | `4.9–8.2 s` | DSSP `H=172/E=53`，`pLDDT=0.903–0.908`，`pass=1.0` |
 | 499 aa Q27686 | `3,808` | `tds_backprop` (`T=40, P=10, mbs=2, ckpt=True`) | **`2,451 MB`** | **`34.5 s` / β** | 斜率 `-1` 直抵 `3hqp`（`1.00 Å`），PC1=`83.5%`，与 ANM1 重合度 **`0.870`** |
+| 263 aa P62593 + CBT (`score_affinity_batch`) | `2,068` | `boltz2_aff.ckpt` 串行加载，单次评 3 构象（`T_aff=40, samples=2`） | **`7,050 MB`** | **`39.1 s` / 3 构象** | `affinity_probability_binary`: Holo `0.2648` > Closed Apo `0.2518` > Hyper-open `0.2416`，退出自动释放显存 |
 | 600 aa 24 层 TF 压测 | — | `ckpt=False` vs `ckpt=True` (`mbs=1`) | `2,611 → 1,483 MB` | — | 反传激活显存 `1,253 → 120 MB`（**10.4× 压缩**），梯度逐位一致 |
 
-### 3. 按蛋白规模与运动类型的实测起手超参基线
+### 3. 本阶段新发现并已固化的 5 个实战踩坑（切勿回退）
+8. **Boltz-2 逐步 SE(3) 随机旋转导致非旋转不变 `custom_cv` 符号翻转**：已在 `CustomCVWrapper.validate()` 强制加入确定性刚体变换 SE(3) 不变性检测，20 ms 内拦截非不变代码。
+9. **高置信闭合蛤壳蛋白 PAE 合并为单域**：单靠 `pae_threshold=8.0` 会把 P19491/P0AEX9 判为单域并诱导 LLM 误加全局 `core_rmsd_guard` 锁死叶瓣。现已通过 Fiedler 谱二分（`lambda2 < 0.030, ncut < 0.12`）与 `inter_lobe_cleft` 自动识别双叶。
+10. **零泄漏下未知替代态方向（更开 vs 更闭）**：如 `P19491` 结合拮抗剂 `1FTL_A` 本身更张开、`1MY1_C` 更闭合；`P0AEX9` 默认预测更张开、Holo `1FQC_A` 更闭合。已强制首轮对相对坐标型 CV 双向扫描正负 `beta_values`。
+11. **高噪声早期步 `log_G` 尖峰致 `min_ess≈1.0` 单分支克隆**：已在 `SteeringConfig` / `FeynmanKacResampler` 加入 `fk_log_g_clip=2.5` 对称截断，彻底消除 `P69441` 与 `P0AEX9` 上的早期退化。
+12. **网关 JSON 尾部多余字符 / 字符串布尔 `"false"` / 本地代理劫持 / mmCIF `auth_asym_id` 错位**：已分别在 `agent/llm_client.py`（`raw_decode` + `trust_env=False` + `429/5xx` 指数退避）、`actions/schema.py`（`_parse_bool`）和 `benchmarks/plotting.py`（序列一致性 `<0.50` 自动回退最优匹配链）中彻底修复。
+
+### 4. 按蛋白规模与运动类型的实测起手超参基线
 
 | 场景 | 推荐 `mode` | 推荐 `alpha` | `gamma_mode` / `[tstart, tstop]` | `fk_lambda` / `fk_ll_weight` | `micro_batch_size`（16 GB） |
 | :--- | :--- | :---: | :---: | :---: | :---: |
@@ -300,48 +311,19 @@ flowchart TD
 
 ---
 
-## 十、后续模块（`agent/` 与批量 `benchmarks/`）直接调用骨架
+## 十、`agent/` 闭环调用与后续演进方向
 
-下一阶段实现 `agent/` 时，无需重新阅读底层实现，直接按以下标准闭环编排即可：
+完整闭环已封装在 `agent/orchestrator.py`（`AdaptiveSamplingAgent`）与 `agent/cli.py`，直接调用即可：
 
-```python
-from engine import Boltz2GuidedRunner
-from perception import analyze_static_anatomy, diagnose_ensemble
-from knowledge import ContextAssembler, WorkingMemory
-from actions import ActionExecutor, SamplingAction, get_action_json_schema
-
-# 1. 单次 Trunk 缓存 + 默认参考结构（零泄漏）
-runner = Boltz2GuidedRunner(device="cuda", use_kernels=True, recycling_steps=3)
-batch, processed = runner.prepare_inputs(yaml_path, work_dir, use_msa_server=True)
-cache, ctx, ref_res = runner.prepare_target(batch, processed=processed, generate_reference=True)
-
-# 2. 初始静态/动力学解剖（自动填充 ctx.pae_blocks 与 ctx.anm_modes）
-anatomy, anm_res = analyze_static_anatomy(
-    ctx=ctx, target_id=cache.target_id, confidence=ref_res.confidence, enrich_ctx=True
-)
-
-# 3. 初始化 Context 与执行器
-assembler = ContextAssembler()
-memory = WorkingMemory(target_id=cache.target_id)
-executor = ActionExecutor(runner=runner, out_root=run_dir, compute_confidence=True, save_cifs=True)
-tool_schema = get_action_json_schema()
-
-# 4. 多轮闭环（agent/ 主循环只需接入 LLM 调用即可）
-latest_ens = None
-for round_idx in range(1, max_rounds + 1):
-    ctx_bundle = assembler.build_context(anatomy=anatomy, ensemble=latest_ens, working_memory=memory)
-    # llm_json = call_llm(prompt=ctx_bundle.to_markdown(), tool_schema=tool_schema)
-    action = SamplingAction.from_dict(llm_json)
-    exec_rec = executor.execute(round_idx=round_idx, action=action, cache=cache, ctx=ctx)
-    if exec_rec.stopped:
-        break
-    latest_ens = diagnose_ensemble(
-        ctx=ctx, results_by_beta=exec_rec.results_by_beta, target_id=cache.target_id, anm_result=anm_res
-    )
-    memory.record_round(round_idx, action, latest_ens, artifact_dir=exec_rec.artifact_dir)
+```bash
+export HTTP_PROXY=http://127.0.0.1:7890 HTTPS_PROXY=http://127.0.0.1:7890 NO_PROXY=127.0.0.1,localhost
+/home/ethan/boltz-2/.venv/bin/python -m agent.cli target.fasta \
+  --target_id P62593 --out_dir ./agent_runs/P62593 --custom_cv_root ./custom_cvs \
+  --base_url http://127.0.0.1:3425/v1 --api_key magpie --model group/deepseek-flash \
+  --max_rounds 3 --sampling_steps 40 --num_particles 5 --use_msa_server
 ```
 
-### 后续开发优先待办
-1. `agent/`：封装 DeepSeek / OpenAI-compatible 客户端、工具调用解析、失败自动重试（把 `ValidationResult.errors` 或 `SandboxSecurityError` 反馈给模型自我修正）及无监督/对照双模式停止判据。
-2. `benchmarks/`：补充多体系批量评测脚本与口袋核壳 RMSD 评估（参考 `/home/ethan/conformix-ethan/src/boltz/analysis_rmsd.py`）。
-3. `engine/`：在真实蛋白-配体复合物上完成 `score_affinity()` 串行显存切换的端到端 GPU 验收，并支持切换 `native_knobs.method` 时轻量重建 `TrunkCache`。
+### 后续演进方向
+1. **自动 `score_affinity_batch` 闭环反馈**：将 `score_affinity_batch()` 接入多轮循环的可选开关（卸载 `boltz2_conf` → 批量评每组 $\beta$ 代表构象亲和力 → 写回 `EnsembleDiagnosticReport.confidence_evolution`）。
+2. **跨蛋白 `CaseBase` 自动沉淀**：在多蛋白套件跑完后，自动把高通过率、高单调性的成功蛋白专属 CV 摘要写入持久化 `CaseBase`。
+3. **`native_knobs.method` 动态切换**：当 Agent 在动作中切换 X-ray / NMR / MD 实验条件时，支持轻量重建 `TrunkCache`。

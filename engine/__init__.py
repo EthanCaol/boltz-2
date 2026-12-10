@@ -23,7 +23,7 @@ from engine.cv import (
     build_potential_from_specs,
 )
 from engine.filtering import FilterConfig, evaluate_physical_filters
-from engine.runner import Boltz2GuidedRunner, TrunkCache, score_affinity
+from engine.runner import Boltz2GuidedRunner, TrunkCache, score_affinity, score_affinity_batch
 from engine.sampler import GuidedAtomDiffusionSampler
 from engine.schedules import (
     ConstantSchedule,
@@ -72,4 +72,5 @@ __all__ = [
     "evaluate_physical_filters",
     "resample_indices",
     "score_affinity",
+    "score_affinity_batch",
 ]

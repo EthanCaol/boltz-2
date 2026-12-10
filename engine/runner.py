@@ -14,8 +14,9 @@ import numpy as np
 import torch
 from torch import Tensor
 
+from boltz.data import const
 from boltz.data.module.inferencev2 import Boltz2InferenceDataModule
-from boltz.data.types import Coords, Interface, Manifest, Record, StructureV2
+from boltz.data.types import AffinityInfo, Coords, Interface, Manifest, Record, StructureV2
 from boltz.data.write.writer import BoltzWriter
 from boltz.main import (
     Boltz2DiffusionParams,
@@ -688,6 +689,38 @@ class Boltz2GuidedRunner:
         return out_path
 
 
+def _ensure_record_affinity(
+    record: Record,
+    base_struct: StructureV2,
+    cache_path: Path,
+) -> Record:
+    """Populate ``record.affinity`` automatically for FASTA/YAML protein-ligand records lacking it."""
+    if record.affinity is not None:
+        return record
+    lig_chains = [
+        c for c in record.chains if int(c.mol_type) == int(const.chain_type_ids["NONPOLYMER"])
+    ]
+    if not lig_chains:
+        msg = f"Record '{record.id}' has no NONPOLYMER ligand chain for affinity scoring."
+        raise ValueError(msg)
+    lig_chain = lig_chains[0]
+    mw = 300.0
+    try:
+        from rdkit.Chem import Descriptors
+        from boltz.data.mol import load_molecules
+
+        res_start = int(base_struct.chains[lig_chain.chain_id]["res_idx"])
+        ccd_name = str(base_struct.residues[res_start]["name"]).strip()
+        mols = load_molecules(cache_path / "mols", [ccd_name])
+        if ccd_name in mols:
+            mw = float(Descriptors.MolWt(mols[ccd_name]))
+    except Exception:
+        n_heavy = int(base_struct.chains[lig_chain.chain_id]["atom_num"])
+        mw = float(max(n_heavy, 1) * 13.5)
+
+    return replace(record, affinity=AffinityInfo(chain_id=int(lig_chain.chain_id), mw=mw))
+
+
 def score_affinity(
     processed: BoltzProcessedInput,
     coords: Tensor,
@@ -706,6 +739,39 @@ def score_affinity(
     Call ``runner.unload_model()`` before invoking on 16 GB GPUs so ``boltz2_conf``
     and ``boltz2_aff`` do not reside simultaneously in VRAM.
     """
+    return score_affinity_batch(
+        processed=processed,
+        coords_list=[coords],
+        record=record,
+        work_dir=work_dir,
+        cache_dir=cache_dir,
+        affinity_checkpoint=affinity_checkpoint,
+        device=device,
+        affinity_mw_correction=affinity_mw_correction,
+        sampling_steps_affinity=sampling_steps_affinity,
+        diffusion_samples_affinity=diffusion_samples_affinity,
+        use_kernels=use_kernels,
+    )[0]
+
+
+def score_affinity_batch(
+    processed: BoltzProcessedInput,
+    coords_list: Sequence[Tensor],
+    record: Record,
+    work_dir: str | Path,
+    cache_dir: Optional[str | Path] = None,
+    affinity_checkpoint: Optional[str | Path] = None,
+    device: str = "cuda",
+    affinity_mw_correction: bool = False,
+    sampling_steps_affinity: int = 200,
+    diffusion_samples_affinity: int = 3,
+    use_kernels: bool = True,
+) -> list[dict[str, float]]:
+    """Load ``boltz2_aff.ckpt`` ONCE and serially score binding affinity on multiple conformations.
+
+    Designed for 16 GB GPUs: call ``runner.unload_model()`` beforehand, score all candidate
+    conformations in a single checkpoint load, and unload completely in ``finally:``.
+    """
     cache_path = Path(cache_dir or get_cache_path()).expanduser()
     aff_ckpt = (
         Path(affinity_checkpoint).expanduser()
@@ -716,47 +782,9 @@ def score_affinity(
         download_boltz2(cache_path)
 
     work_dir = Path(work_dir).expanduser()
-    pred_dir = work_dir / "affinity_staging"
-    struct_dir = pred_dir / record.id
-    struct_dir.mkdir(parents=True, exist_ok=True)
-
-    # Materialize pre_affinity_<id>.npz from the provided coordinates
     base_struct = StructureV2.load(processed.targets_dir / f"{record.id}.npz").remove_invalid_chains()
-    atoms = base_struct.atoms.copy()
-    n_atoms = len(atoms)
-    coord_np = coords.detach().cpu().numpy().astype(np.float32)
-    if coord_np.ndim == 3:
-        coord_np = coord_np[0]
-    coord_unpad = coord_np[:n_atoms]
-    atoms["coords"] = coord_unpad
-    atoms["is_present"] = True
-    residues = base_struct.residues.copy()
-    residues["is_present"] = True
-    coords_table = np.array([(x,) for x in coord_unpad], dtype=Coords)
-    staged_struct = replace(
-        base_struct,
-        atoms=atoms,
-        residues=residues,
-        interfaces=np.array([], dtype=Interface),
-        coords=coords_table,
-    )
-    np.savez_compressed(struct_dir / f"pre_affinity_{record.id}.npz", **asdict(staged_struct))
-
-    aff_manifest = Manifest([record])
-    data_module = Boltz2InferenceDataModule(
-        manifest=aff_manifest,
-        target_dir=pred_dir,
-        msa_dir=processed.msa_dir,
-        mol_dir=cache_path / "mols",
-        num_workers=0,
-        constraints_dir=processed.constraints_dir,
-        template_dir=processed.template_dir,
-        extra_mols_dir=processed.extra_mols_dir,
-        override_method="other",
-        affinity=True,
-    )
-    data_module.setup("predict")
-    batch = next(iter(data_module.predict_dataloader()))
+    aff_record = _ensure_record_affinity(record, base_struct, cache_path)
+    n_atoms = len(base_struct.atoms)
 
     dev = torch.device(device if (device != "cuda" or torch.cuda.is_available()) else "cpu")
     diffusion_params = Boltz2DiffusionParams()
@@ -793,30 +821,71 @@ def score_affinity(
     aff_model.eval()
     aff_model.to(dev)
 
+    outputs: list[dict[str, float]] = []
     try:
-        batch_dev = _move_to_device(batch, dev)
-        with (
-            torch.no_grad(),
-            torch.autocast(
-                device_type=dev.type,
-                dtype=torch.bfloat16,
-                enabled=(dev.type == "cuda"),
-            ),
-        ):
-            pred = aff_model.predict_step(batch_dev, batch_idx=0)
-        summary: dict[str, float] = {}
-        for k in (
-            "affinity_pred_value",
-            "affinity_probability_binary",
-            "affinity_pred_value1",
-            "affinity_probability_binary1",
-            "affinity_pred_value2",
-            "affinity_probability_binary2",
-        ):
-            if k in pred:
-                val = pred[k]
-                summary[k] = float(val.detach().cpu().mean().item())
-        return summary
+        for idx, coords in enumerate(coords_list):
+            pred_dir = work_dir / f"affinity_staging_{idx:03d}"
+            struct_dir = pred_dir / aff_record.id
+            struct_dir.mkdir(parents=True, exist_ok=True)
+
+            atoms = base_struct.atoms.copy()
+            coord_np = coords.detach().cpu().numpy().astype(np.float32)
+            if coord_np.ndim == 3:
+                coord_np = coord_np[0]
+            coord_unpad = coord_np[:n_atoms]
+            atoms["coords"] = coord_unpad
+            atoms["is_present"] = True
+            residues = base_struct.residues.copy()
+            residues["is_present"] = True
+            coords_table = np.array([(x,) for x in coord_unpad], dtype=Coords)
+            staged_struct = replace(
+                base_struct,
+                atoms=atoms,
+                residues=residues,
+                interfaces=np.array([], dtype=Interface),
+                coords=coords_table,
+            )
+            np.savez_compressed(struct_dir / f"pre_affinity_{aff_record.id}.npz", **asdict(staged_struct))
+
+            aff_manifest = Manifest([aff_record])
+            data_module = Boltz2InferenceDataModule(
+                manifest=aff_manifest,
+                target_dir=pred_dir,
+                msa_dir=processed.msa_dir,
+                mol_dir=cache_path / "mols",
+                num_workers=0,
+                constraints_dir=processed.constraints_dir,
+                template_dir=processed.template_dir,
+                extra_mols_dir=processed.extra_mols_dir,
+                override_method="other",
+                affinity=True,
+            )
+            data_module.setup("predict")
+            batch = next(iter(data_module.predict_dataloader()))
+            batch_dev = _move_to_device(batch, dev)
+            with (
+                torch.no_grad(),
+                torch.autocast(
+                    device_type=dev.type,
+                    dtype=torch.bfloat16,
+                    enabled=(dev.type == "cuda"),
+                ),
+            ):
+                pred = aff_model.predict_step(batch_dev, batch_idx=0)
+            summary: dict[str, float] = {}
+            for k in (
+                "affinity_pred_value",
+                "affinity_probability_binary",
+                "affinity_pred_value1",
+                "affinity_probability_binary1",
+                "affinity_pred_value2",
+                "affinity_probability_binary2",
+            ):
+                if k in pred:
+                    val = pred[k]
+                    summary[k] = round(float(val.detach().cpu().mean().item()), 4)
+            outputs.append(summary)
+        return outputs
     finally:
         aff_model.to("cpu")
         del aff_model
