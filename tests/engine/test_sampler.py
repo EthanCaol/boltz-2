@@ -345,3 +345,45 @@ def test_fk_ll_weight_and_min_noise_var_guard():
     )
     assert torch.isfinite(res_rn.coords).all()
 
+
+def test_tds_max_step_drift_rms_prevents_explosion():
+    feats, ref_coords = _make_synthetic_protein_ligand_feats(n_prot=12, n_lig_atoms=0, pad_atoms=4)
+    ctx = build_protein_context(feats, ref_coords=ref_coords)
+
+    # Deliberately huge-scale Frobenius projection CV (mirrors fs_4zrb R1 explosion mode)
+    def _huge_grad_cv(coords: torch.Tensor, ref: torch.Tensor, c) -> torch.Tensor:
+        ca = c.ca_idx.to(coords.device)
+        return 50.0 * (coords[:, ca[-1], :] - coords[:, ca[0], :]).pow(2).sum(dim=-1).sqrt()
+
+    pot = CompositePotential(
+        [
+            WeightedCVTerm(
+                cv=CustomCVWrapper(name="huge_cv", fn=_huge_grad_cv),
+                potential_form=PotentialFormSpec(kind="harmonic", beta=10.0),
+            )
+        ]
+    )
+    mock_ad = MockAtomDiffusion(ref_coords, sigma_prior=3.0)
+    res_capped = GuidedAtomDiffusionSampler(mock_ad).sample(
+        atom_mask=feats["atom_pad_mask"],
+        network_condition_kwargs={"feats": feats},
+        ctx=ctx,
+        potential=pot,
+        config=SteeringConfig(
+            mode="tds_backprop",
+            num_sampling_steps=15,
+            num_particles=3,
+            alpha=200.0,
+            tstart=15,
+            tstop=1,
+            grad_clip_norm=None,
+            max_step_drift_rms=15.0,
+            use_fk_resampling=False,
+            micro_batch_size=3,
+            seed=42,
+        ),
+    )
+    assert torch.isfinite(res_capped.coords).all()
+    max_rad = float(res_capped.coords[:, ctx.ca_idx, :].abs().max().item())
+    assert max_rad < 200.0, f"max_step_drift_rms failed to bound explosion: max_rad={max_rad}"
+

@@ -494,7 +494,13 @@ class GuidedAtomDiffusionSampler:
                 # Assemble total guidance drift Delta_k
                 drift = torch.zeros_like(x_noisy)
                 if need_tds_grad:
-                    drift = drift + step_scale * dt_pos * alpha_t * tds_grad
+                    tds_drift = step_scale * dt_pos * alpha_t * tds_grad
+                    if cfg.max_step_drift_rms is not None and cfg.max_step_drift_rms > 0.0:
+                        step_cap = min(0.5 * t_hat + 2.0, float(cfg.max_step_drift_rms))
+                        tds_drift, _ = _clip_per_particle_rms(
+                            tds_drift, atom_mask_1d, step_cap
+                        )
+                    drift = drift + tds_drift
                 if in_window and cfg.mode == "direct_x0":
                     drift = drift + drift_direct
                 if native_potentials and step_idx < T - 1:

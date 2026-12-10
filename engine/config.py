@@ -90,6 +90,7 @@ class SteeringConfig:
     tstart: int = 200
     tstop: int = 20
     grad_clip_norm: Optional[float] = 10.0
+    max_step_drift_rms: Optional[float] = 25.0
     # FK / SMC parameters
     use_fk_resampling: bool = True
     fk_lambda: float = 1.0

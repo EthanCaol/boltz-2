@@ -1,0 +1,111 @@
+[
+  {
+    "case_id": "Q27686_pyruvate_kinase_hinge",
+    "protein_name": "Pyruvate kinase (Q27686, 499 aa)",
+    "fingerprint": {
+      "num_residues": 499,
+      "has_ligand": false,
+      "structured_fraction": 0.59,
+      "num_domains": 3,
+      "ligand_at_interface": true,
+      "pocket_burial_fraction": 0.65,
+      "anm_top_collectivity": 0.52,
+      "dominant_motion_class": "domain_hinge"
+    },
+    "effective_strategy": {
+      "mode": "tds_backprop",
+      "cv": "RMSDCollectiveVariable(structured_only=True)",
+      "alpha": 50.0,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 0,
+      "fk_lambda": 2.0,
+      "fk_ll_weight": 0.0,
+      "beta_values": [
+        0.0,
+        1.0,
+        1.5,
+        2.0,
+        3.0,
+        4.0,
+        4.5,
+        6.0
+      ]
+    },
+    "outcome_summary": "Traversed slope -1 apo->holo pathway from default ref (0.71 A to apo) to holo basin (1.00 A to holo at beta=3.0-4.0); PC1 explained 83.5% variance with 80-100% geometric pass rate.",
+    "key_lessons": [
+      "Large ~500 aa hinge proteins need alpha=50 and always_nonzero gamma to overcome 1/N_atoms gradient dilution.",
+      "Setting fk_ll_weight=0.0 prevents 3,808-atom ll_diff from killing particles moving toward target beta."
+    ]
+  },
+  {
+    "case_id": "local_gating_loop_coreshell",
+    "protein_name": "Single-domain enzyme with flexible gating lid (~200 aa)",
+    "fingerprint": {
+      "num_residues": 200,
+      "has_ligand": true,
+      "structured_fraction": 0.6,
+      "num_domains": 1,
+      "ligand_at_interface": false,
+      "pocket_burial_fraction": 0.7,
+      "anm_top_collectivity": 0.18,
+      "dominant_motion_class": "local_loop"
+    },
+    "effective_strategy": {
+      "mode": "hybrid",
+      "cv": "RMSDCollectiveVariable(align_residues=core_ss, subset_residues=gating_loop)",
+      "alpha": 15.0,
+      "gamma_mode": "boltz2_default",
+      "tstop": 10,
+      "fk_ll_weight": 0.0,
+      "beta_values": [
+        1.5,
+        3.0,
+        4.5
+      ]
+    },
+    "outcome_summary": "Core-shell decoupled RMSD concentrated displacement on the gating loop while keeping the rigid domain core invariant (<0.5 A core RMSD).",
+    "key_lessons": [
+      "Decoupling align_residues from subset_residues prevents small-loop motion from being absorbed by rigid alignment.",
+      "Leaving tstop=10 unguided refinement steps preserves local backbone geometry and high pLDDT."
+    ]
+  },
+  {
+    "case_id": "mdfA_transporter_custom_cv",
+    "protein_name": "mdfA_transporter (387 aa, cavity_breathing)",
+    "fingerprint": {
+      "num_residues": 387,
+      "has_ligand": false,
+      "structured_fraction": 0.832,
+      "num_domains": 1,
+      "ligand_at_interface": false,
+      "pocket_burial_fraction": 0.8477,
+      "anm_top_collectivity": 0.3789,
+      "dominant_motion_class": "cavity_breathing"
+    },
+    "effective_strategy": {
+      "mode": "hybrid",
+      "cv_kind": "custom_cv",
+      "cv_design_pattern": "Signed mean change (A) in the 8 tightest inter-helical CB-CB gating contacts (6-9 A) that close the buried MFS transport cavity. Pure pairwise distances -> SE(3)-invariant, alignme",
+      "alpha": 35,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 3,
+      "fk_lambda": 1.5,
+      "fk_ll_weight": 0,
+      "fk_log_g_clip": 2.5,
+      "native_method": null,
+      "beta_values": [
+        -1.0,
+        1.0,
+        2.0,
+        3.0
+      ]
+    },
+    "outcome_summary": "pass_rate=0.88, global_RMSF=1.00 A, PC1=80.2% (Spearman=0.80).",
+    "key_lessons": [
+      "A localized CB-CB cavity-gate distance CV averaged over the 8 tightest inter-helical close-contacts (6-9 A, the stitches holding the buried MFS cavity shut) will directly measure pocket gating with far higher per-atom gr",
+      "Tempered SMC (fk_log_g_clip=2.5, fk_ll_weight=0) avoided particle collapse."
+    ]
+  }
+]

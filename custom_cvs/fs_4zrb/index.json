@@ -1,0 +1,154 @@
+[
+  {
+    "target_id": "fs_4zrb",
+    "round_idx": 1,
+    "cv_name": "anm_mode1_hinge_amplitude",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/fs_4zrb/round_01_anm_mode1_hinge_amplitude.py",
+    "description": "Signed Angstrom-scale amplitude of the collective domain-hinge coordinate. All-atom displacement of the Kabsch-aligned prediction (aligned on CA) is projected onto the ANM mode-1 direction field, broadcast per residue to every protein atom, with the disordered N-terminal residues 1-8 masked out and the field normalized to unit Frobenius norm, so the CV equals the RMS displacement along the hinge tangent and is 0.0 for the Boltz-2 reference prediction. Couples both hinge lobes (115-123 vs 34-66) cooperatively.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:38:23Z",
+    "rationale": {
+      "diagnosis": "123-aa single-domain beta-rich apo protein (H=18,E=54,C=51), pLDDT 0.919 / pTM 0.901 / mean PAE 3.85 A, but ANM spectrum is hinge-dominated: mode 1 (w=0.32, collectivity 0.55) hotspots 120-123 and 34-37, mode 3 (cavity_breathing) hotspots 35-37 and 121-123 (same two loci). Apo cavity 1 (256 A^3, burial 0.646, partially open) is lined by 1-6 and 49-54 and capped by 117-123, with a tight ladder of 6.0-6.7 A CB-CB contacts (64-120, 52-117, 62-123, 65-117, 61-123) marking a pinched C-terminal/mid-chain cleft. Residues 1-8 are disordered (pLDDT 0.57).",
+      "hypothesis": "The biologically accessible alternative state is a cooperative hinge/lid motion between the C-terminal segment (~115-123) and the central beta-hairpin/loop region (~34-66) that breathes the partially open apo cavity. Isotropic RMSD would waste force on the disordered N-terminus (1-8) and surface loops, so I implement a directional hinge-amplitude CV: project the Kabsch-aligned all-atom displacement onto the ANM mode-1 direction field (residue mode vectors broadcast to all protein atoms, residues 1-8 masked, field normalized to unit Frobenius norm). The scalar is an Angstrom-scale (RMS-displacement) hinge amplitude that is exactly 0 at the Boltz-2 default, SE(3)-invariant, and couples BOTH lobes counter-rotatively instead of flopping a terminal tail. Sign of the ANM eigenvector is arbitrary, so I sweep bidirectionally to explore both pocket-closing and pocket-opening basins.",
+      "expected_effect": "30 particles spanning +-1.0/+-2.0/+-3.5 A RMS hinge amplitude. Expect ensemble PC1 to explain >50% variance with RMSF localized to 115-123 and 34-40 (not the structured core), measurable remodeling of cavity 1 (shift in ray-cast median_hit / openness and SASA from 1276 A^2), physical pass rate >= 0.8 with mean pLDDT within ~0.03 of the 0.919 baseline and no loss of beta-sheet DSSP content."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -3.5,
+      -2.0,
+      -1.0,
+      1.0,
+      2.0,
+      3.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "anm_mode1_hinge_amplitude",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 14.391251999768429,
+      "grad_norm": 1.4344289302825928,
+      "ref_cv_value": -1.063130002876278e-05,
+      "se3_max_diff": 6.202608346939087e-05
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.0,
+      "rmsf_global_mean": 2682.597,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 0.4857,
+      "diagnostic_flags": [
+        "low_physical_pass_rate",
+        "plddt_collapse",
+        "under_achieved_beta",
+        "non_monotonic_pca_progression"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.756,
+        "lining_rg_by_beta": {
+          "-3.5": 1751.97,
+          "-2": 1248.85,
+          "-1": 1334.194,
+          "1": 1426.056,
+          "2": 1122.01,
+          "3.5": 1573.854
+        },
+        "openness_by_beta": {
+          "-3.5": 1.0,
+          "-2": 1.0,
+          "-1": 1.0,
+          "1": 1.0,
+          "2": 1.0,
+          "3.5": 1.0
+        }
+      }
+    }
+  },
+  {
+    "target_id": "fs_4zrb",
+    "round_idx": 2,
+    "cv_name": "pocket_cleft_width",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/fs_4zrb/round_02_pocket_cleft_width.py",
+    "description": "Signed Angstrom change of the apo pocket cleft width, computed as the distance between the CB-atom centroids of the two cavity walls (residues 49-65 vs 117-123). Captures the critical cross-wall CB-CB contacts that define the partially-open cavity; 0.0 at the Boltz-2 reference. Positive beta = pocket opening, negative = closing. SE(3)-invariant (pure internal distance), localized to 21 residues to avoid whole-backbone force dilution/disruption.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:41:30Z",
+    "rationale": {
+      "diagnosis": "Round 1 collapsed: physical pass_rate=0.00, break_rate=1.00, RMSF~2682 A, plddt_collapse. Target betas +-2..3.5 produced actual CV values of -21 to +72 A (6-36x overshoot), proving the all-atom ANM mode-1 field CV was on a tens-of-A scale and alpha=25 with loose clipping saturated per-atom forces and wrecked the backbone. PC1-ANM overlap only 0.093 and PC1 beta monotonicity 0.486 confirm mode-1 was a poor descriptor. Pocket is a partially_open apo cavity lined by walls 49-65 and 117-123 with critical cross-wall CB-CB contacts (49-65:6.02A, 52-117:6.06A, 64-120:6.02A, 62-123:6.35A).",
+      "hypothesis": "A localized, directional pocket cleft-width CV = distance between the CB centroids of cavity wall 1 (residues 49-65) and wall 2 (residues 117-123) directly encodes those cross-wall contacts and the true hinge/cavity-breathing coordinate. Because it acts on only 21 residues, is a pure internal distance (automatic SE(3) invariance), and returns a signed A-scale change starting at 0.0, the beta targets stay on the CV's native scale instead of overshooting by 20A. Conservative alpha plus tight gradient clipping, tstop=8 unguided refinement, and hybrid native physical potentials should preserve backbone geometry while opening/closing the pocket.",
+      "expected_effect": "Break_rate should drop from 1.00 toward ~0, pass_rate rise from 0.00 toward >0.6, RMSF collapse from ~2682 A to <10 A, and cleft width progress monotonically across beta [-1.5 -> +1.5 A]. PC1 beta monotonicity expected to exceed 0.7 with no pLDDT collapse; lining_Rg becomes finite (not thousands of A) and pocket openness varies with beta rather than saturating at 1.0."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.5,
+      -0.75,
+      0.75,
+      1.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 20,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "pocket_cleft_width",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 50.075095998181496,
+      "grad_norm": 0.6546536684036255,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 1.9073486328125e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.687,
+      "rmsf_pocket_fraction": null,
+      "pc1_beta_spearman": 0.2,
+      "diagnostic_flags": [
+        "under_achieved_beta",
+        "non_monotonic_pca_progression"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.756,
+        "lining_rg_by_beta": {
+          "-1.5": 8.036,
+          "-0.75": 8.228,
+          "0.75": 8.412,
+          "1.5": 8.137
+        },
+        "openness_by_beta": {
+          "-1.5": 0.081,
+          "-0.75": 0.1,
+          "0.75": 0.147,
+          "1.5": 0.103
+        }
+      }
+    }
+  }
+]

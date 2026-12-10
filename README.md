@@ -18,7 +18,7 @@ boltz-2/
 ├── custom_cvs/              # LLM 针对各蛋白独立设计的可微集合变量源码仓库（按 <target_id>/round_XX_*.py 归档）
 ├── agent/                   # OpenAI/DeepSeek 兼容 LLM 编排主循环（诊断 → 设计 CV → 沙盒自愈 → 采样 → 迭代）
 ├── benchmarks/              # 独立事后评估与对比基准（全局/核壳口袋 RMSD、距离矩阵 PCA、基线公平对比）
-└── tests/                   # 各模块单元测试（41 项 CPU 自动化测试）与上游回归测试
+└── tests/                   # 各模块单元测试（42 项 CPU 自动化测试）与上游回归测试
 ```
 
 ---
@@ -39,7 +39,9 @@ boltz-2/
   - 配体周围 `0–5 / 5–10 / 10–15 Å` 多圈层画像（含精确内壁残基号）、Fibonacci 球面射线投射（`ray_cast`）、纯 NumPy Shrake-Rupley SASA 与临界 `6–9 Å` `Cβ-Cβ` 对；**无配体纯 Apo 蛋白自动启用 `detect_apo_cavities()` 三维网格 + 32 射线包埋度聚类空腔探测**（~0.7s 检出 Top-3 潜在结合腔并自动回填 `ctx.lining_idx`）。
 - **系综诊断**（`perception/ensemble.py`、`perception/report.py`）：
   - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS、口袋演化，以及**逐 $\beta$ 细粒度诊断表**（每个 $\beta$ 对应的通过率、`complex_plddt`、`ligand_iptm`/`iptm`、射线投射口袋开放度 `openness_by_beta`，开启 `--score_affinity` 时自动扩展 `Aff Prob` 与 `Aff Val` 亲和力演化列），内置**断裂/数值爆炸离群粒子自动隔离**（RMSF/PCA/ANM/口袋演化不被个别断裂粒子污染，同时在 `physical_health` 如实汇总全样本健康度），方便 LLM 在次轮精准聚焦高质量构象分支。
-- **温和 SMC 权重截断**（`engine/smc.py`、`engine/config.py`）：新增 `fk_log_g_clip`（默认 `2.5`）对去中心化 `log_G` 增量做对称截断，消除高噪声早期步能量尖峰引起的 `min_ess≈1.0` 单分支克隆退化，同时严格保持粒子排序。
+- **温和 SMC 权重截断与单步漂移保护**（`engine/smc.py`、`engine/sampler.py`、`engine/config.py`）：
+  - `fk_log_g_clip`（默认 `2.5`）对去中心化 `log_G` 增量做对称截断，消除高噪声早期步能量尖峰引起的 `min_ess≈1.0` 单分支克隆退化；
+  - `max_step_drift_rms`（默认 `25.0 Å`，每步动态限幅 `min(0.5 * t_hat + 2.0, max_step_drift_rms)`）在保持精确梯度方向的前提下彻底杜绝高噪声步 `dt_pos * alpha * grad` 引发的千埃级数值爆炸。
 
 ### 3. 安全沙盒与 LLM 闭环编排（`actions/` + `knowledge/` + `agent/`）
 - **四重自定义 CV 沙盒**（`actions/sandbox.py` + `engine/cv.py`）：
@@ -58,13 +60,13 @@ boltz-2/
   - [benchmarks/plotting.py](benchmarks/plotting.py)：全局 Cα RMSD 散点图与距离矩阵 2D PCA 图（内置 mmCIF `auth_asym_id`/`label_asym_id` 错位自动序列校准）；
   - [benchmarks/evaluate_cryptic.py](benchmarks/evaluate_cryptic.py)：支持 **核壳口袋 Cα RMSD**（以 `DSSP(H/E) \ pocket` 刚性骨架对齐，仅度量实验配体 5 Å 内口袋残基 RMSD）三联图评测；
   - [benchmarks/compare_p19491_baselines.py](benchmarks/compare_p19491_baselines.py) & [benchmarks/run_cryptic_suite.py](benchmarks/run_cryptic_suite.py)：多蛋白全自动零泄漏批量评测套件，同 `TrunkCache` 下对比无引导 Boltz-2、默认 RMSD、参考 `lining_contact` 与 LLM 自主 CV 并自动汇总 Leaderboard；
-  - [benchmarks/evaluate_conformations.py](benchmarks/evaluate_conformations.py)：面向膜转运蛋白（IF↔OF）、折叠转换（Fold-switching）与无配体两态体系的通用事后两态 RMSD / PCA 评测脚本。
+  - [benchmarks/evaluate_conformations.py](benchmarks/evaluate_conformations.py) & [benchmarks/run_two_state_suite.py](benchmarks/run_two_state_suite.py)：面向膜转运蛋白（IF↔OF）、折叠转换（Fold-switching）与无配体两态体系的通用零泄漏批量对比与事后两态 RMSD / PCA 评测工具。
 
 ---
 
 ## 阶段性实测结果（RTX 4070 Ti SUPER 16 GB，完全零泄漏推理）
 
-- **自动化测试**：`41/41` 项单元测试全部通过（CPU 3.8s）；`rebuild_trunk_for_method()` 在 GPU 上验证通过（`x-ray → solution nmr / md` 切换仅耗时 **`3.1 s`**，潜变量 `mean|Δs|=22.15 / 16.69`、`mean|Δz|=7.49`）。
+- **自动化测试**：`42/42` 项单元测试全部通过（CPU 4.1s）；`rebuild_trunk_for_method()` 在 GPU 上验证通过（`x-ray → solution nmr / md` 切换仅耗时 **`3.1 s`**，潜变量 `mean|Δs|=22.15 / 16.69`、`mean|Δz|=7.49`）。
 - **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
   - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
 - **8 蛋白多元隐秘口袋零泄漏基准榜单（同 `TrunkCache` 对比：无引导 vs 默认 RMSD vs 参考 `lining_contact` vs LLM 自主 CV）**：
@@ -89,6 +91,12 @@ boltz-2/
   - 第 2 轮 LLM 结合各 $\beta$ 亲和力演化与 `under_achieved_beta` 诊断，自主升级为盖板-侧壁卡尺 [round_02_pocket_lid_wall_caliper.py](custom_cvs/P62593_aff/round_02_pocket_lid_wall_caliper.py)，全 $\beta$ 达成率提升至 **`0.97–1.01`**、`PC1=69.4%`、`pass_rate=100%`，且 `Aff Prob` 清晰区分高亲和力 Holo 态（`β=-1.5: 0.255, ipTM=0.923`）与过度扩张态（`β=+1.5: 0.214`）。
 - **纯 Apo（无配体）端到端闭环验收（`P62593_apo`，纯序列 `1jwp.fasta`）**：
   - `detect_apo_cavities()` 在无配体条件下自动检出 376 Å³ 包埋空腔并回填 `ctx.lining_idx`；LLM 两轮均零重试通过沙盒，[round_01_rim_gate_aperture.py](custom_cvs/P62593_apo/round_01_rim_gate_aperture.py) 与 [round_02_hinge_gate_aperture_v2.py](custom_cvs/P62593_apo/round_02_hinge_gate_aperture_v2.py) 均达 **`100%` 物理通过率**、`PC1_beta_spearman=1.0` 且零 SMC 退化（同时观察到无配体高置信 Apo 态能垒极高，需更大梯度上限 `grad_clip_norm` 与 `alpha` 才能大幅撬开纯 Apo 疏水螺旋）。
+- **跨构象家族零泄漏泛化实测（纯蛋白一级序列、无配体、无实验构象，同 `TrunkCache` 对比）**：
+  - **MFS 交替通道膜转运蛋白 — `mdfA`（387 aa 12 跨膜螺旋，实验 IF `6vs1_A` ↔ OF `6gv1_A` 间距 `4.58 Å`）**：
+    - Boltz-2 默认预测完全锁死在 IF 态（对 IF `1.00 Å` / 对 OF `4.16 Å`），Unguided Boltz-2 同样卡死（OF 最小 `4.15 Å`）；
+    - 零泄漏 LLM Agent（`mdfA_transporter_v2`）首轮自主设计 [round_01_anm1_rocker_switch_amplitude.py](custom_cvs/mdfA_transporter_v2/round_01_anm1_rocker_switch_amplitude.py)（`pass=96.7%`）将 OF 误差直降至 **`1.249 Å`**，次轮接力升级为无配体空腔内壁扩张势 [round_02_pocket_lining_spread.py](custom_cvs/mdfA_transporter_v2/round_02_pocket_lining_spread.py) 并双向扫描，将 OF 误差推进至亚埃级 **`0.754 Å`**（最优分支均值 **`1.153 Å`**，同时优于 Default RMSD 的 `0.765 Å` / `1.257 Å`），IF 端亦达 **`0.816 Å`**；且高质量轮次已自动蒸馏写入 [custom_cvs/case_base.json](custom_cvs/case_base.json)；
+  - **变构折叠转换蛋白 — `fs_4zrb`（123 aa，`4zrb_C` ↔ `4zrb_H`，`5.05 Å`）**：
+    - 该体系涉及跨拓扑二级结构重排（能垒远高于刚体铰链/口袋开合），Unguided（`5.12 Å`）、Default RMSD（`4.98 Å`）与 LLM R2 [round_02_pocket_cleft_width.py](custom_cvs/fs_4zrb/round_02_pocket_cleft_width.py)（`5.03 Å`, `pass=100%`）均未跨越二级结构折叠转换能垒；同时首轮实验暴露并促成修复了高噪声步单步漂移爆炸问题（`max_step_drift_rms=25.0`），为后续面向二级结构重排的专用势函数（如螺旋/折叠氢键接触图 CV）指明了方向。
 
 ---
 
@@ -134,8 +142,9 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **多轮接力与 NMR/MD 重校准实测**：在修复 `rebuild_trunk_for_method()` 基准 `ref_plddt` 重算后，于三域 `P69441`（6.92 Å 大尺度开合）与纯 Apo `P62593_apo` 上验证 3 轮接力 + 温和 NMR/MD 先验的效果。
-2. **跨构象家族泛化验证**：使用 [evaluate_conformations.py](benchmarks/evaluate_conformations.py) 在 `membranetransporters`（如 `mdfA` 387 aa 交替通道门控）与 `foldswitching`（如 `fs-4zrb_C-4zrb_H` 123 aa 变构折叠转换）上验证零泄漏 LLM 自主设计 CV 的跨家族泛化能力。
+1. **二级结构重排（Fold-Switching）专用引导原语**：针对 `fs_4zrb` 等变构折叠转换蛋白，在 `ProteinContext` 中暴露残基骨架 `N/O` 氢键原子索引或 `ss_prob` 特征，帮助 LLM 设计可驱动 $\alpha\leftrightarrow\beta$ 局部二级结构重排的可微集合变量。
+2. **多目标与亲和力联合优化闭环**：结合 `--score_affinity` 闭环亲和力打分与多蛋白自动化 `CaseBase` 蒸馏，在纯 Apo 盲开隐秘口袋后自动引入候选小分子对接/亲和力重排。
+3. **大规模自动化基准扩展**：依托 [run_cryptic_suite.py](benchmarks/run_cryptic_suite.py) 与 [run_two_state_suite.py](benchmarks/run_two_state_suite.py) 继续扩展至全量 `crypticpockets`（34 体系）与 `membranetransporters`（15 体系）系统统计分析。
 
 ---
 

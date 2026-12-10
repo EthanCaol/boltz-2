@@ -292,12 +292,16 @@ flowchart TD
 | 263 aa P62593 + CBT (`score_affinity_batch`) | `2,068` | `boltz2_aff.ckpt` 串行加载，单次评 3 构象（`T_aff=40, samples=2`） | **`7,050 MB`** | **`39.1 s` / 3 构象** | `affinity_probability_binary`: Holo `0.2648` > Closed Apo `0.2518` > Hyper-open `0.2416`，退出自动释放显存 |
 | 600 aa 24 层 TF 压测 | — | `ckpt=False` vs `ckpt=True` (`mbs=1`) | `2,611 → 1,483 MB` | — | 反传激活显存 `1,253 → 120 MB`（**10.4× 压缩**），梯度逐位一致 |
 
-### 3. 本阶段新发现并已固化的 5 个实战踩坑（切勿回退）
+### 3. 本阶段新发现并已固化的 9 个实战踩坑（切勿回退）
 8. **Boltz-2 逐步 SE(3) 随机旋转导致非旋转不变 `custom_cv` 符号翻转**：已在 `CustomCVWrapper.validate()` 强制加入确定性刚体变换 SE(3) 不变性检测，20 ms 内拦截非不变代码。
 9. **高置信闭合蛤壳蛋白 PAE 合并为单域**：单靠 `pae_threshold=8.0` 会把 P19491/P0AEX9 判为单域并诱导 LLM 误加全局 `core_rmsd_guard` 锁死叶瓣。现已通过 Fiedler 谱二分（`lambda2 < 0.030, ncut < 0.12`）与 `inter_lobe_cleft` 自动识别双叶。
 10. **零泄漏下未知替代态方向（更开 vs 更闭）**：如 `P19491` 结合拮抗剂 `1FTL_A` 本身更张开、`1MY1_C` 更闭合；`P0AEX9` 默认预测更张开、Holo `1FQC_A` 更闭合。已强制首轮对相对坐标型 CV 双向扫描正负 `beta_values`。
 11. **高噪声早期步 `log_G` 尖峰致 `min_ess≈1.0` 单分支克隆**：已在 `SteeringConfig` / `FeynmanKacResampler` 加入 `fk_log_g_clip=2.5` 对称截断，彻底消除 `P69441` 与 `P0AEX9` 上的早期退化。
 12. **网关 JSON 尾部多余字符 / 字符串布尔 `"false"` / 本地代理劫持 / mmCIF `auth_asym_id` 错位**：已分别在 `agent/llm_client.py`（`raw_decode` + `trust_env=False` + `429/5xx` 指数退避）、`actions/schema.py`（`_parse_bool`）和 `benchmarks/plotting.py`（序列一致性 `<0.50` 自动回退最优匹配链）中彻底修复。
+13. **推理模型 `reasoning_effort=high` 耗尽 `max_tokens=8192` 导致工具 JSON 截断**：已将 `LLMConfig.max_tokens` 提升至 `16384`，并在 `agent/llm_client.py` 检测 `finish_reason == "length"` 时自动逐级降档 `reasoning_effort`（`high -> medium -> low -> None`）重试。
+14. **切换 `native_knobs.method` 至 `"solution nmr"` / `"md"` 时沿用 X-ray `ref_plddt` 误报 `plddt_collapse`**：NMR/MD 先验天然预测较低基线 pLDDT（~0.80 vs X-ray ~0.95），`rebuild_trunk_for_method(..., ref_coords=...)` 现已在新方法 Trunk 下自动重算 `ref_plddt` 保证同口径过滤。
+15. **个别数值爆炸粒子污染全系综 RMSF/PCA/ANM 诊断**：`diagnose_ensemble()` 现自动隔离非有限、质心半径 `> 300 Å` 或相邻 Cα 跃变 `> 25 Å` 的爆炸离群粒子计算几何诊断，同时在 `physical_health` 如实汇报全样本通过率与 `exploded_outliers_excluded`。
+16. **高噪声早期步 `step_scale * dt_pos * alpha_t * tds_grad`（`dt_pos ~ 80 Å`）单步放大至千埃级引发爆炸**：已在 `SteeringConfig` 新增 `max_step_drift_rms=25.0`，并在 `GuidedAtomDiffusionSampler` 对 TDS 漂移增量按每步动态上限 `min(0.5 * t_hat + 2.0, max_step_drift_rms)` 做逐粒子 RMS 限幅，彻底杜绝坐标爆炸。
 
 ### 4. 按蛋白规模与运动类型的实测起手超参基线
 
