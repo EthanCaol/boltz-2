@@ -399,6 +399,19 @@ class Boltz2(LightningModule):
                 x["label"] for x in self.val_group_mapper.values()
             }, msg
 
+    @torch.no_grad()
+    def compute_trunk_and_conditioning(
+        self,
+        feats: dict[str, Tensor],
+        recycling_steps: int = 3,
+    ) -> dict[str, Any]:
+        """Run trunk + diffusion conditioning once without sampling or confidence."""
+        return self.forward(
+            feats=feats,
+            recycling_steps=recycling_steps,
+            return_trunk_only=True,
+        )
+
     def forward(
         self,
         feats: dict[str, Tensor],
@@ -408,6 +421,7 @@ class Boltz2(LightningModule):
         diffusion_samples: int = 1,
         max_parallel_samples: Optional[int] = None,
         run_confidence_sequentially: bool = False,
+        return_trunk_only: bool = False,
     ) -> dict[str, Tensor]:
         with torch.set_grad_enabled(
             self.training and self.structure_prediction_training
@@ -529,6 +543,10 @@ class Boltz2(LightningModule):
                     "atom_dec_bias": atom_dec_bias,
                     "token_trans_bias": token_trans_bias,
                 }
+                if return_trunk_only:
+                    dict_out["s_inputs"] = s_inputs
+                    dict_out["diffusion_conditioning"] = diffusion_conditioning
+                    return dict_out
 
                 with torch.autocast(autocast_device_type(s.device.type), enabled=False):
                     struct_out = self.structure_module.sample(
