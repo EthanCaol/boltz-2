@@ -1,0 +1,134 @@
+[
+  {
+    "target_id": "P19491_v3",
+    "round_idx": 1,
+    "cv_name": "inter_lobe_cleft_gate",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491_v3/round_01_inter_lobe_cleft_gate.py",
+    "description": "SE(3)-invariant inter-lobe cleft opening coordinate (Angstrom, signed change vs default): 0.5*(CB centroid separation of lobe1 vs lobe2 pocket-lining shells) + 0.5*(mean of six cross-cleft CB-CB gate distances). Robust residue-ID -> CB-atom lookup guarantees matched vector lengths. Tracks the hinge DOF that opens the deeply buried inter-lobe active site while ignoring ANM-flagged surface loops 24-26/67-69.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T07:21:28Z",
+    "rationale": {
+      "diagnosis": "P19491_v3 (263 aa) is a single-PAE-domain but geometrically BILOBAL enzyme (lambda2=0.0173, ncut=0.0502): lobe1=[1-108, 218-254], lobe2=[109-217, 255-263], and the 18-atom ligand sits in the inter-lobe cleft spanning both lobes. The default Boltz-2 state is a tightly CLOSED holo-like basin: burial=0.87, openness=0.13, ray-cast median_hit=4.70 A, lining_Rg=7.907 A, SASA=368.65 A^2, with uniformly high confidence (pLDDT 0.968, mean_pae 2.739) that reflects a closed state rather than absence of inter-lobe motion. ANM is dominated by non-collective local_loop modes (M1 w=0.34 coll=0.14 hotspot 24-26; M2 w=0.21 coll=0.23 hotspot 67-69) with only M3 cavity_breathing (w=0.20, coll=0.34), i.e. the default ensemble does not spontaneously sample cleft opening, so isotropic global RMSD would dissipate force into those surface loops. Shell 0-5 A cross-lobe gate contacts (91,142)=6.125 A and (89,195)=6.862 A confirm an exquisitely narrow cleft rim. Previous CV attempt failed validation with a 6-vs-5 dimension mismatch because ctx.residue_cb_indices returned unequal-length index vectors for the gate pairs; this version replaces it with a residue-ID -> cb_idx lookup that always emits exactly one index per requested residue.",
+      "hypothesis": "The buried active site is closed by a hinge between lobe1 and lobe2. A modest hinge rotation (not unfolding) opens it. I therefore steer along a pure internal-distance reaction coordinate: 0.5*(CB centroid separation of the 8 lobe1 vs 6 lobe2 pocket-lining residues) + 0.5*(mean of six cross-cleft CB-CB gate distances (91,142),(89,195),(96,193),(61,138),(90,196),(220,193)). Being entirely built from intramolecular distances, the CV is exactly SE(3)-invariant, it is pinned to the pocket rim so force cannot leak into the flexible surface loops 24-26/67-69 flagged by ANM, and returning the reference-subtracted signed change places beta_values on the exact Angstrom scale of the CV (0.0 at the default state). Hybrid mode with native physical potentials preserves stereochemistry/chirality and prevents clashes during gate widening.",
+      "expected_effect": "Sweeping beta=[1.2, 2.4, 3.6] A should widen the inter-lobe gate by ~1.2-3.6 A: burial should drop from 0.87 toward 0.65-0.75, openness rise from 0.13 to >0.25, pocket SASA rise above 368 A^2, and the (91,142)/(89,195) CB-CB distances expand from 6.1/6.9 A while each lobe's helical core stays internally rigid (<~1 A). Displacement should localize to the hinge region (~109-140, 190-220) rather than the ANM local_loop hotspots 24-26/67-69, with PC1 capturing a correlated two-lobe counter-rotation and >=70% geometric pass rate at moderate beta."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      1.2,
+      2.4,
+      3.6
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 30,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "inter_lobe_cleft_gate",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 29.05840100356727,
+      "grad_norm": 0.7659711837768555,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 1.9073486328125e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 1.727,
+      "rmsf_pocket_fraction": 0.1892,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.907,
+        "lining_rg_by_beta": {
+          "1.2": 8.231,
+          "2.4": 8.697,
+          "3.6": 9.298
+        },
+        "ligand_com_disp_by_beta": {
+          "1.2": 1.013,
+          "2.4": 2.133,
+          "3.6": 3.51
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P19491_v3",
+    "round_idx": 2,
+    "cv_name": "cleft_gape_softmin_gate",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P19491_v3/round_02_cleft_gape_softmin_gate.py",
+    "description": "SE(3)-invariant inter-lobe cleft gape coordinate (Angstrom, signed change vs Boltz-2 default). 0.5*(centroid separation of pocket-lining CB atoms of lobe1 [1-108,218-254] vs lobe2 [109-217,255-263]) + 0.5*(soft-min over all cross-lobe CB-CB distances within the 5 A ligand-lining shell). Soft-min localises gradient on the nearest jaw contacts that clamp the buried ligand, opening the inter-lobe active-site mouth without wasting force on surface loops 24-26/67-69.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T07:25:04Z",
+    "rationale": {
+      "diagnosis": "Round 1 (inter_lobe_cleft_gate, α=30, always_nonzero, [40,4]) succeeded cleanly: physical pass_rate=1.00, clash/break/pLDDT-drop rates all 0.00, PC1=68.8% with perfect beta-monotonicity (1.00), and the cleft did open progressively (lining_Rg 7.91→9.30 Å, ligand COM displacement 3.51 Å at β=3.6). However: (i) target achievement was slightly UNDER-driven at low beta (0.88 at β=1.2, 0.93 at 2.4 → engine stalls just short of target), indicating marginal per-atom gradient and slightly sub-optimal CV geometry; (ii) pocket RMSF share is only 0.19 while the largest RMSF hotspots are borderline surface/anchor loops (56–83 peak 4.53 Å; 138–142; 160–176), i.e. part of the motion budget leaked into segments whose distance to ligand (5.2–5.8 Å) means they sit behind the gate rather than forming it — consistent with the round-1 CV's 'mean of six cross-cleft CB-CB distances + centroid offset', which averages over many pairs and lets tangential/loop displacements raise the CV without a true jaw gape; (iii) the deeply buried pocket (burial 0.87, SASA 369 Å²) still has openness=0.13, so the functionally interesting open/apo-like basin has not been reached.",
+      "hypothesis": "The hinge DOF of this bilobal enzyme is best measured by the GAPE of the tightest inter-lobe gate contacts, not by average cross-cleft distances. I therefore reformulate the CV as a dimensionless-stable, Å-scaled signed change combining (a) the pocket-lining CB centroid separation between lobe1 (1–108, 218–254) and lobe2 (109–217, 255–263) and (b) a differentiable SOFT-MIN over all cross-lobe CB–CB distances restricted to the 5 Å ligand-lining shell. Soft-min concentrates gradient exclusively on the few nearest gate contacts (the residues that physically clamp the buried ligand: 61/89/90/91/96/138/142/174/193/195/196/220), so force is applied to the true jaw rather than being diluted into ANM-flagged surface loops 24–26/67–69 or loops 56–83/160–176; raising soft-min directly widens the mouth of the buried site and simultaneously removes steric clamping of the ligand, which is the physically correct opening coordinate. Pushing beta beyond round-1's 3.6 Å ceiling with slightly higher α explores the deeper open/apo-like basin that the closed-buried default cannot reach.",
+      "expected_effect": "Next-round ensemble (24 samples): target achievement ratio ≥0.95 at all betas (α raised 30→40 to overcome residual under-drive); lining_Rg increasing from 9.3 to ~10.5–11.5 Å and ligand COM displacement ~5–6 Å at the top beta; PC1 fraction ≥70% with monotonicity ≥0.95 and higher PC1–ANM overlap; pocket RMSF share rising from 0.19 → ≥0.30 while global Cα RMSF stays ~2.0–2.5 Å (force confined to the gate, not the scaffold); physical pass_rate kept ≥0.85, clash/break rates <0.05, and secondary-structure fraction preserved by hybrid native physical potentials."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      2.0,
+      4.0,
+      6.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 40,
+      "num_sampling_steps": 40,
+      "num_particles": 8,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 5
+    },
+    "validation_report": {
+      "name": "cleft_gape_softmin_gate",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 30.21724399877712,
+      "grad_norm": 0.8091315627098083,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9167,
+      "rmsf_global_mean": 3.626,
+      "rmsf_pocket_fraction": 0.1883,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.907,
+        "lining_rg_by_beta": {
+          "2": 8.728,
+          "4": 9.884,
+          "6": 11.468
+        },
+        "ligand_com_disp_by_beta": {
+          "2": 2.456,
+          "4": 4.537,
+          "6": 7.331
+        }
+      }
+    }
+  }
+]

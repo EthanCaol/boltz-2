@@ -1,0 +1,150 @@
+[
+  {
+    "target_id": "P62593",
+    "round_idx": 1,
+    "cv_name": "pocket_width_interwall_CB_dist",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P62593/round_01_pocket_width_interwall_cb_dist.py",
+    "description": "Mean Cbeta-Cbeta cross-distance between the two pocket-lining walls (cluster X ~191-220 vs cluster Y ~236-253). Reports signed change from the Boltz-2 reference so beta=0 == reference state; larger = pocket open, smaller = pocket closed.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T07:31:51Z",
+    "rationale": {
+      "diagnosis": "Single 263-aa enzyme with high-confidence default prediction (plddt=0.973, ptm=0.969) but a buried/closed ligand pocket (burial=0.81, openness=0.19, SASA=517.7 A2). ANM shows genuine internal mobility: Mode 1 domain_hinge (hotspots 13-16, 82-91, 242-251) plus Mode 2/3 cavity_breathing (71-91, 201-203), all overlapping the pocket neighbourhood. The 0-5 A pocket shell splits into two spatial walls: cluster X=[191,192,195,196,210,211,218,219,220] and cluster Y=[236,237,249,252,253], joined by a ~6-9 A CB-CB gap (211-218=6.57, 211-220=6.83, 192-220=6.09, 218-252=6.94, 220-252=7.29, 236-252=6.49, 249-253=6.26). This cross-wall gap is the functional pocket-width coordinate.",
+      "hypothesis": "The biologically relevant alternate basin is pocket/cleft remodelling (cavity breathing / opening), not isotropic global motion. A differentiable CV equal to the mean CB-CB distance BETWEEN the two pocket walls (cluster X vs cluster Y) directly measures this degree of freedom and is naturally SE(3)-invariant (pure internal distances), so it avoids wasting gradient on surface loops. Returning the signed change from reference (starting at 0) lets me sweep both directions: mild closing (negative beta) and progressive opening (positive beta) to discover which basin the default prediction can reach while hybrid native potentials preserve secondary structure and stereochemistry.",
+      "expected_effect": "At positive beta the mean inter-wall CB distance should increase by ~0.75-2.5 A, raising pocket openness/SASA and lowering burial fraction; at negative beta the pocket compacts by ~0.75-1.5 A. Expect a well-resolved bimodal/expanded pocket geometry, localized RMSF on pocket-lining residues (191-253) rather than termini, and a high physical pass rate from tstop=4 unguided refinement + native VDW/chiral potentials (fk_ll_weight=0 to avoid SMC reverting particles on this 263-aa/785-atom system)."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 1.5,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.5,
+      -0.75,
+      0.75,
+      1.5,
+      2.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "pocket_width_interwall_CB_dist",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 14.35360300092725,
+      "grad_norm": 0.6626840829849243,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.88,
+      "rmsf_global_mean": 0.388,
+      "rmsf_pocket_fraction": 0.37,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.42,
+        "lining_rg_by_beta": {
+          "-1.5": 7.943,
+          "-0.75": 7.684,
+          "0.75": 9.036,
+          "1.5": 8.577,
+          "2.5": 9.125
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.5": 3.304,
+          "-0.75": 2.899,
+          "0.75": 4.976,
+          "1.5": 3.638,
+          "2.5": 3.56
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P62593",
+    "round_idx": 2,
+    "cv_name": "hinge_gate_coupled_cv",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P62593/round_02_hinge_gate_coupled_cv.py",
+    "description": "Signed change (A) of a coupled pocket-gate / ANM-hinge coordinate: 0.6 * mean CB-CB cross-distance between pocket wall X (191,192,195,196,210,211,218,219,220) and wall Y (236,237,249,252,253) plus 0.4 * mean CB-CB cross-distance between the ANM mode-1 hinge segment (82-91) and the C-terminal wall helix (240,243,246,249,252,253). Purely internal distances, so SE(3) invariant; reference-subtracted so beta=0 equals the Boltz-2 default state.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T07:34:43Z",
+    "rationale": {
+      "diagnosis": "Round 1 gate-width CV gave a clean monotonic PC1 (78.6%, rho=1.00), pocket-localized RMSF (share 0.37, hotspots 190-203 and 243-257) and graded opening (lining_Rg 7.42 -> 9.13 A), but (i) min_ess=1.022 with 36 resamples flags severe SMC particle degeneracy, (ii) clash_rate=0.12 and achievement ratios only 0.81-0.89 show gradient loss/over-steep selection, and (iii) the CV is purely pocket-local while ANM mode 1 (domain_hinge, hotspots 82-91 and 242-251) only overlaps PC1 at max_cos=0.36, so ligand COM was pushed 3.5-5 A (near-ejection) instead of a coordinated hinge remodel.",
+      "hypothesis": "The pocket is a closed, buried intra-domain cleft whose opening is mechanically coupled to the dominant ANM hinge: the 82-91 hinge segment swings relative to the C-terminal helix block 240-253 that forms the distal pocket wall. A single CV combining the validated inter-wall gate distance with the ANM-mode-1 hinge arm (82-91 centroid to 240-253 centroid) should drive a physiological hinge-breathing opening, distribute strain between the gate walls and the hinge instead of only shearing the walls, and keep the ligand seated by moving the distal wall as a rigid body rather than diluting motion into loop flips. Repairing SMC (6 particles, fk_lambda=1.2, ESS 0.35, fk_ll_weight=0.0) and tightening grad_clip should recover the lost 10-19% of target displacement while lowering clashes.",
+      "expected_effect": "Achievement ratios above 0.95 on the new combined A-scale CV; clash_rate below 0.06 and pass_rate above 0.92 (native physical potentials plus tstop=6 unguided refinement); min_ess above 1.5 with fewer resamples; PC1 stays above 70% and monotonic (rho approx 1.0); RMSF mass redistributes so that residues 82-91 gain RMSF (about 0.6-1.2 A) alongside 190-203/243-257 hotspots; ligand COM displacement kept below 3.5 A at positive beta while pocket lining_Rg spans roughly 7.0-9.0 A, giving an open and a compact branch with distinct pocket geometries."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.2,
+      -0.6,
+      0.8,
+      1.6,
+      2.4
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 30,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 6
+    },
+    "validation_report": {
+      "name": "hinge_gate_coupled_cv",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.890232001343975,
+      "grad_norm": 0.556803822517395,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 1.9073486328125e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9667,
+      "rmsf_global_mean": 0.428,
+      "rmsf_pocket_fraction": 0.3314,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.42,
+        "lining_rg_by_beta": {
+          "-1.2": 7.976,
+          "-0.6": 7.717,
+          "0.8": 8.327,
+          "1.6": 9.219,
+          "2.4": 9.307
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.2": 3.26,
+          "-0.6": 3.069,
+          "0.8": 3.868,
+          "1.6": 5.146,
+          "2.4": 4.702
+        }
+      }
+    }
+  }
+]

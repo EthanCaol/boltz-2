@@ -76,6 +76,7 @@ def compile_action(
         )
         run_ctx.pae_blocks = ctx.pae_blocks
         run_ctx.anm_modes = ctx.anm_modes
+        run_ctx.geometric_lobes = ctx.geometric_lobes
 
     # Build CompositePotential: place custom_cv FIRST when it is harmonic or sole CV,
     # so `beta_values` naturally sweeps the primary harmonic CV.

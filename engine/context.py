@@ -322,6 +322,7 @@ class ProteinContext:
     # Perception-enriched dynamic cues (populated by perception/ for custom_cv)
     pae_blocks: Optional[list[dict[str, Any]]] = None
     anm_modes: Optional[Tensor] = None  # Float[K, N_prot, 3]
+    geometric_lobes: Optional[dict[str, Any]] = None
 
     @property
     def ss_mask(self) -> Tensor:
@@ -371,6 +372,7 @@ class ProteinContext:
             ref_matched_mask=_mv(self.ref_matched_mask),
             pae_blocks=self.pae_blocks,
             anm_modes=_mv(self.anm_modes),
+            geometric_lobes=self.geometric_lobes,
         )
 
     def residue_atom_mask(

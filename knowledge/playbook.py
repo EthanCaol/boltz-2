@@ -55,7 +55,8 @@ def _build_default_rules() -> list[PlaybookRule]:
         is_hinge = (
             anat.anm.get("dominant_motion_class") == "domain_hinge"
             or len(anat.pae_blocks) > 0
-            or anat.ligand_domain_location == "inter_domain_interface"
+            or anat.ligand_domain_location in ("inter_domain_interface", "inter_lobe_cleft")
+            or bool(anat.geometric_lobes.get("is_bilobal", False))
         )
         if not is_hinge:
             return False
@@ -176,10 +177,11 @@ def _build_default_rules() -> list[PlaybookRule]:
             rule_id="PB07_BURIED_POCKET_INIT",
             priority=2,
             symptom="Initial default prediction shows a buried/closed pocket (burial_fraction >= 0.75).",
-            attribution="Default Boltz-2 prediction may be trapped in a closed or tightly packed conformation.",
+            attribution="Default Boltz-2 prediction may sit in either a closed state or a ligand-stabilized intermediate whose alternate state differs along the pocket/cleft coordinate.",
             recommended_action=(
-                "Design a tailored differentiable `custom_cv` in mode='hybrid' that directly drives pocket "
-                "remodeling/opening along the structurally plausible degrees of freedom revealed by the anatomy report."
+                "Design a tailored differentiable `custom_cv` in mode='hybrid' along the pocket/cleft "
+                "degrees of freedom revealed by the anatomy report, and sweep BOTH negative (closing/compacting) "
+                "and positive (opening/expanding) beta targets to discover which direction leads to a low-energy alternative basin."
             ),
             predicate=_r_buried_pocket_init,
         ),

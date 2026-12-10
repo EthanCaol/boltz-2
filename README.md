@@ -1,8 +1,8 @@
-# Boltz-2 自适应构象采样引擎与 Agent 系统
+# Boltz-2 自适应构象采样引擎与 LLM Agent 系统
 
-本仓库基于官方 **[Boltz-2](https://github.com/jwohlwend/boltz)**（`boltz 2.2.1`）派生，并参考 **[ConforMix](https://github.com/drorlab/conformix)**（Twisted Diffusion Sampling / Feynman-Kac SMC）思想，面向单蛋白构象探索与隐秘口袋（Cryptic Pockets）发现构建自适应推理期采样系统。
+本仓库基于官方 **[Boltz-2](https://github.com/jwohlwend/boltz)**（`boltz 2.2.1`）派生，并参考 **[ConforMix](https://github.com/drorlab/conformix)**（Twisted Diffusion Sampling / Feynman-Kac SMC）思想，面向单蛋白构象探索与隐秘口袋（Cryptic Pockets）发现构建**完全零泄漏、由 LLM 从第一性原理自主设计蛋白专属可微势函数**的自适应采样系统。
 
-详细架构设计见 [AGENT_DESIGN.md](AGENT_DESIGN.md)，Boltz-2 集成 ConforMix 采样引擎的技术细节见 [CONFORMIX_INTEGRATION_PLAN.md](CONFORMIX_INTEGRATION_PLAN.md)，开发环境与协作规范见 [AGENTS.md](AGENTS.md)。
+详细架构设计见 [AGENT_DESIGN.md](AGENT_DESIGN.md)，实现细节与显存/调参基线见 [ARCH.md](ARCH.md)，Boltz-2 集成 ConforMix 方案见 [CONFORMIX_INTEGRATION_PLAN.md](CONFORMIX_INTEGRATION_PLAN.md)，开发规范见 [AGENTS.md](AGENTS.md)。
 
 ---
 
@@ -11,75 +11,65 @@
 ```text
 boltz-2/
 ├── src/boltz/               # 官方 Boltz-2 源码（仅 2 个文件、共 +22/-1 行最小侵入补丁）
-├── engine/                  # Boltz-2 引导采样引擎（TDS / Direct-x0 / Hybrid + FK-SMC + CLI）
-├── perception/              # [Input]  无泄漏结构解剖（DSSP/PAE/pLDDT/ANM/口袋几何）与系综诊断（RMSF/PCA）
-├── actions/                 # [Output] 标准化动作协议（JSON Schema）、参数校验、AST 沙盒自定义 CV 与执行器
-├── knowledge/               # [Context] 引导物理原理、诊断-动作手册（Playbook）、工作记忆与跨蛋白案例库
-├── benchmarks/              # 独立事后评估与可视化（与推理端严格隔离，仅在此处接触实验 Apo/Holo 结构）
-├── tests/                   # 各模块单元测试与上游回归测试
-└── agent/                   # [待实现] 大模型编排主循环（看懂 → 提出假设 → 调用采样 → 复盘迭代）
+├── engine/                  # Boltz-2 引导采样引擎（TDS / Direct-x0 / Hybrid + FK-SMC + 默认 RMSD + CustomCVWrapper）
+├── perception/              # [Input]  无泄漏结构解剖（DSSP/PAE/Fiedler 谱叶瓣/集体 ANM/口袋几何）与系综诊断
+├── actions/                 # [Output] JSON Schema 动作协议、参数与窗口校验、AST + SE(3) + Autograd 沙盒与执行器
+├── knowledge/               # [Context] 第一性原理引导物理、无偏置 Playbook、工作记忆与案例库
+├── custom_cvs/              # LLM 针对各蛋白独立设计的可微集合变量源码仓库（按 <target_id>/round_XX_*.py 归档）
+├── agent/                   # OpenAI/DeepSeek 兼容 LLM 编排主循环（诊断 → 设计 CV → 沙盒自愈 → 采样 → 迭代）
+├── benchmarks/              # 独立事后评估与对比基准（全局/核壳口袋 RMSD、距离矩阵 PCA、基线公平对比）
+└── tests/                   # 各模块单元测试（35 项 CPU 自动化测试）与上游回归测试
 ```
 
 ---
 
-## 已实现功能
+## 核心特性
 
-### 1. ConforMix 引导采样引擎（`engine/`）
-- **最小侵入上游改动**：仅在 `src/boltz/model/modules/transformersv2.py` 开启推理期非重入激活检查点（`use_reentrant=False`），并在 `src/boltz/model/models/boltz2.py` 增加 `compute_trunk_and_conditioning()` 单次 Trunk 缓存入口；官方 `boltz predict` 默认行为保持不变。
-- **三种引导模式**（`engine/sampler.py`）：
-  - `tds_backprop`：梯度完整穿透 Boltz-2 FP32 去噪网络雅可比 $\frac{\partial \hat{x}_0}{\partial x_t}$；
-  - `direct_x0`：仅在 $\hat{x}_0$ 空间自动微分梯度下降，不反传去噪网络（低显存高速初筛）；
-  - `hybrid`：集合变量走 `tds_backprop`，同时叠加 Boltz-2 原生防碰撞/立体化学解析势（VDW、手性、共面、键连）。
-- **Feynman-Kac SMC 与数值稳定性**（`engine/smc.py`、`engine/sampler.py`）：
-  - 实现 ESS 自适应系统重采样（`systematic` / `stratified` / `multinomial`）与未重采样步权重累积；
-  - 支持 `gamma_mode`（`boltz2_default` / `always_nonzero`）、`min_noise_var_for_fk` 与 `fk_ll_weight`，避免低噪声步 $1/(2\nu)$ 爆炸及大蛋白高维 `ll_diff` 淹没标量目标势。
-- **16 GB 显存友好设计**（`engine/runner.py`）：
-  - `TrunkCache` 单蛋白单次前向后跨多组 $\beta$ 与多轮调优复用；
-  - Trunk / Diffusion / Confidence 分阶段 CPU-GPU 驻留卸载；
-  - 微批切分（`micro_batch_size`）+ 引导窗口外自动 `torch.no_grad()` + 激活检查点（`N=600` 实测反传激活显存从 `1,253 MB` 压缩至 `120 MB`，约 **10.4×**）。
-- **内置可微集合变量与物理体检**（`engine/alignment.py`、`engine/context.py`、`engine/cv.py`、`engine/filtering.py`）：
-  - 可微加权 Kabsch 对齐 `differentiable_rigid_align`（支持核壳对齐域/度量域分离，通过 `float64` `gradcheck`）；
-  - 纯 Python Kabsch-Sander DSSP 二级结构判定与基于 `gemmi` 的零错位外部 `.cif` 坐标加载；
-  - 内置 `RMSDCollectiveVariable`、`DomainDistanceCV`、`PocketVolumeProxyCV`、`LiningSoftContactCV` 与 `CustomCVWrapper`；
-  - 纯 PyTorch/NumPy 物理体检（CA-CA 断链、C-N 肽键、非键 clash、滑动窗口 pLDDT 降幅，不依赖 `mdtraj` / PyMOL）；
-  - 提供命令行入口 `engine/cli.py` 及按需串行加载/卸载 `boltz2_aff.ckpt` 的 `score_affinity()` 工具函数。
+### 1. 极简内置 CV + 蛋白专属 `custom_cv` 自主设计（`engine/` + `custom_cvs/`）
+- **最小侵入上游改动**：仅在 `src/boltz/model/modules/transformersv2.py` 开启推理期非重入激活检查点（`use_reentrant=False`），并在 `src/boltz/model/models/boltz2.py` 增加 `compute_trunk_and_conditioning()` 单次 Trunk 缓存入口。
+- **仅保留默认 RMSD 内置势**：`engine/cv.py` 移除了所有预置专用启发式 CV（不向模型泄漏 `lining_contact` 等先验公式），仅保留 `RMSDCollectiveVariable` 与 `CustomCVWrapper`，强制让 LLM 根据具体蛋白解剖结构从第一性原理编写可微 PyTorch 集合变量 `def custom_cv(coords, ref_coords, ctx) -> Float[B]`。
+- **蛋白专属 CV 仓库**（`custom_cvs/`）：每轮通过沙盒审计的 LLM 势函数自动归档至 `custom_cvs/<target_id>/round_XX_<cv_name>.py` 与 `index.json`，附带完整 Rationale、校验指标与采样诊断摘要，可直接重载复用。
+- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）。
 
-### 2. 感知与诊断模块（`perception/` — Input）
-严格遵守无泄漏原则，仅消费推理期可得信息：
+### 2. 无泄漏感知诊断（`perception/` — Input）
 - **静态与动力学解剖**（`perception/anatomy.py`、`perception/anm.py`、`perception/pocket.py`）：
-  - DSSP 二级结构分段、Boltz-2 内生置信度（pLDDT、PAE、PDE、ipTM）与 Affinity 基线摘要；
-  - 基于 PAE（无 PAE 时回退空间距离）的层次聚类结构域划分与高 PAE 非对角块识别，自动判断配体位于域内还是域间界面；
-  - 纯 NumPy/SciPy 各向异性网络模型（ANM）提取前 `K` 个低频简正模式、协同性（collectivity）、反向耦合刚体块及运动类型分类（`domain_hinge` / `cavity_breathing` / `local_loop`），并注入 `ProteinContext.pae_blocks` 与 `anm_modes`；
-  - 配体周围 `0–5 / 5–10 / 10–15 Å` 多圈层画像、Fibonacci 球面射线投射（`ray_cast_pocket`）、纯 NumPy Shrake-Rupley SASA 及 `6–9 Å` 临界 `Cβ-Cβ` 接触对。
-- **系综诊断与报告**（`perception/ensemble.py`、`perception/report.py`）：
-  - 逐残基 Cα RMSF 热点区间（附配体距离与口袋 RMSF 占比）、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1 与 ANM 简正模式余弦重合度、目标达成率、物理体检、SMC ESS、口袋演化及规则触发标签 `diagnostic_flags`；
-  - 输出结构化 JSON 与面向 LLM 的紧凑 Markdown 报告。
+  - 纯 Python Kabsch-Sander DSSP 二级结构分段、Boltz-2 内生置信度（pLDDT、PAE、PDE、ipTM）与 Affinity 基线；
+  - **PAE 层次聚类 + Fiedler 谱二分几何叶瓣检测**：基于 Cα 接触图归一化拉普拉斯算子（`lambda2 < 0.030, ncut < 0.12`），即使在 Boltz-2 高置信闭合态下也能精准识别双叶结构域（含不连续多段叶瓣）与跨叶裂隙配体（`inter_lobe_cleft`），同时避免误判单域球蛋白；
+  - **集体 ANM 过滤**：自动降权末端/单点尖峰伪模态（`collectivity < 0.05`），使真正的集体空腔呼吸与结构域铰链模态上浮，并注入 `ctx.anm_modes` 与 `ctx.geometric_lobes`；
+  - 配体周围 `0–5 / 5–10 / 10–15 Å` 多圈层画像（含精确内壁残基号）、Fibonacci 球面射线投射（`ray_cast`）、纯 NumPy Shrake-Rupley SASA 与临界 `6–9 Å` `Cβ-Cβ` 对。
+- **系综诊断**（`perception/ensemble.py`、`perception/report.py`）：
+  - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS 与口袋演化。
 
-### 3. 标准化动作与安全沙盒（`actions/` — Output）
-- **标准化协议**（`actions/schema.py`）：定义强制思考记录 `Rationale(diagnosis, hypothesis, expected_effect)`、Boltz-2 原生旋钮 `BoltzNativeKnobs`、第一层 `SamplingAction`、第二层 `CustomCVPluginSpec` 及 OpenAI/DeepSeek 工具调用兼容的 `get_action_json_schema()`。
-- **严格校验器**（`actions/validator.py`）：校验 Rationale 非空、超参安全边界、总样本预算上限、`method` 合法性、残基编号范围、接力 `.cif` 路径有效性及 16 GB 显存软告警。
-- **自定义 CV 沙盒**（`actions/sandbox.py`）：AST 静态审计禁止 `import`、危险内置调用与 `__dunder__` 逃逸；在受限命名空间编译 `def custom_cv(coords, ref_coords, ctx):` 并自动校验输出形状、有限值、`autograd.grad` 可微性与单步延迟。
-- **动作执行器**（`actions/executor.py`）：将校验后的 `SamplingAction` 编译并执行于 `Boltz2GuidedRunner`，支持复合势、$\beta$ 扫描与接力采样，默认将全原子与 Cα 三维坐标 `.npz`、`.cif` 及元数据完整落盘。
+### 3. 安全沙盒与 LLM 闭环编排（`actions/` + `knowledge/` + `agent/`）
+- **四重自定义 CV 沙盒**（`actions/sandbox.py` + `engine/cv.py`）：
+  1. AST 静态安全审计（禁 `import`、危险内置函数、`__dunder__` 属性访问）；
+  2. 输出形状 `(B,)`、有限值与 `autograd.grad` 端到端可微性校验；
+  3. **自动 SE(3) 刚体旋转/平移不变性检测**（拦截因 Boltz-2 逐步 SE(3) 增强导致的坐标系错位/符号翻转）；
+  4. 单步延迟与参考态 `ref_cv_value` 自动计算。
+- **引导窗口与参数校验**（`actions/validator.py`）：校验强制 `Rationale`、超参安全范围、有效引导窗口宽度（`tstart - tstop >= 5`）及 `beta_values` 与势能形式一致性。
+- **LLM 闭环与自愈重试**（`agent/llm_client.py`、`agent/orchestrator.py`、`agent/prompts.py`）：
+  - 默认兼容本地 OpenAI 网关（如 `http://127.0.0.1:3425/v1`，自动绕过本地 `HTTP_PROXY`，宽容解析 Tool Calling JSON）；
+  - 校验/沙盒报错自动回喂 LLM 修正；内置无泄漏**首轮双向探索原则**（同时扫闭合与张开 `beta_values`）。
 
-### 4. 领域知识与动态记忆（`knowledge/` — Context）
-- **静态物理原理与插件索引**（`knowledge/domain_knowledge.py`）：沉淀 Boltz-2 扩散引导机理、大蛋白 $1/N_{\text{atoms}}$ 梯度缩放规律、5 类构象运动 CV 设计原则及本机 Google 官方科学插件路径索引。
-- **诊断—动作决策手册**（`knowledge/playbook.py`）：内置 8 张可自动匹配的规则卡片（`PB01`–`PB08`，覆盖离口袋 RMSF 稀释、多结构域铰链遗漏、物理崩塌、大蛋白欠达标、SMC 退化、PCA 非单调、闭合口袋起手与接力采样时机）。
-- **工作记忆与跨蛋白案例库**（`knowledge/memory.py`、`knowledge/case_base.py`、`knowledge/assembler.py`）：
-  - `WorkingMemory` 维护单蛋白多轮轨迹表，自动检测重复配置、$\alpha$ 震荡与多轮停滞；
-  - `CaseBase` 基于结构指纹余弦相似度召回 Top-K 历史案例（含已验证的 `Q27686` 丙酮酸激酶等种子案例）；
-  - `ContextAssembler` 一键拼装发给大模型的完整上下文包。
-
-### 5. 独立基准绘图工具（`benchmarks/`）
-- [benchmarks/plotting.py](benchmarks/plotting.py)：参考 `conformix-ethan` 实现，支持直接读取落盘 `.npz` 或 `.cif` 目录，绘制对照实验 Apo/Holo 参考结构的 **Cα RMSD 散点图**（含斜率 `-1` 三角不等式下界与默认预测标记）及 **Cα 距离矩阵 2D PCA 图**，并附独立命令行入口。
+### 4. 独立事后评测与基线对比（`benchmarks/`）
+- [benchmarks/plotting.py](benchmarks/plotting.py)：全局 Cα RMSD 散点图与距离矩阵 2D PCA 图；
+- [benchmarks/evaluate_cryptic.py](benchmarks/evaluate_cryptic.py)：支持 **核壳口袋 Cα RMSD**（以 `DSSP(H/E) \ pocket` 刚性骨架对齐，仅度量实验配体 5 Å 内口袋残基 RMSD）三联图评测；
+- [benchmarks/compare_p19491_baselines.py](benchmarks/compare_p19491_baselines.py)：同 `TrunkCache` 下无引导 Boltz-2、默认 RMSD、参考 `lining_contact` 与 LLM 自主 CV 的公平多方基准对比脚本。
 
 ---
 
-## 阶段性验证结果
+## 阶段性实测结果（RTX 4070 Ti SUPER 16 GB，完全零泄漏推理）
 
-- **自动化测试**：`tests/engine/`、`tests/perception/`、`tests/actions/`、`tests/knowledge/`、`tests/benchmarks/` 与上游 `tests/model/` 共 **33 项测试全部通过**。
-- **RTX 4070 Ti SUPER（16 GB VRAM）实测**：
-  - 显存占用：117 aa 单蛋白 ~`1.18 GB`；384 aa 蛋白-配体复合物 ~`1.82 GB`；499 aa（3,808 原子，`micro_batch_size=2`）峰值仅 `2.45 GB`。
-  - **Q27686（499 aa，丙酮酸激酶 `1pkl` ↔ `3hqp`）无泄漏验证**：仅输入纯序列与 MSA，Boltz-2 默认预测落在 apo 态（`to 1pkl = 0.71 Å`，`to 3hqp = 4.21 Å`）；以 `RMSDCollectiveVariable(structured_only=True)` 扫描 $\beta \in [0.0, 6.0]$ 后，采样轨迹沿斜率 `-1` 构象转变线直抵 holo 态（`beta=3.0–4.0` 最优构象 `to 3hqp = 1.00 Å`，几何通过率 `80%–100%`），距离矩阵 PCA 的 PC1 单轴解释 `83.5%` 方差，且采样 PC1 与 `perception` 仅凭默认预测算出的 ANM Mode 1 余弦重合度高达 **`0.870`**。
+- **自动化测试**：`35/35` 项单元测试全部通过（CPU 3.7s）。
+- **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
+  - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
+- **双叶裂隙体系 — P19491（263 aa GluR2 LBD，`1MY1_C` vs `1FTL_A/DNQ`）**：
+  - Fiedler 谱检测自动识别不连续双叶（`[1-108, 218-254]` vs `[109-217, 255-263]`，`inter_lobe_cleft`）；
+  - LLM 自主设计的跨叶裂隙门控势 [round_01_inter_lobe_cleft_gate.py](custom_cvs/P19491_v3/round_01_inter_lobe_cleft_gate.py) 双向扫描在 `beta=-2.4` 达成 **`100%` 物理通过率**、**`100%` Apo `<1 Å` 命中率**，全局/口袋距 Apo 均值 **`0.359 / 0.271 Å`**（最低 `0.294 / 0.234 Å`），全面优于参考 `lining_contact`（`0.784 / 0.660 Å`，命中率 `53% / 73%`）与默认 RMSD（`0.523 / 0.399 Å`）。
+- **经典单域变构隐秘口袋 — TEM-1 β-内酰胺酶（`P62593`，`1JWP_A` Apo vs `1PZO_A/CBT` Holo）**：
+  - 实验差异高度局域在口袋（全局 RMSD 仅 `0.917 Å`，22 残基口袋 RMSD 达 `1.755 Å`）；
+  - LLM 无泄漏精准识别出著名的 **H11 (`191–220`) vs H12 (`236–253`) 变构口袋双壁**，并在第 2 轮自主设计耦合 ANM 铰链的 [round_02_hinge_gate_coupled_cv.py](custom_cvs/P62593/round_02_hinge_gate_coupled_cv.py)（物理通过率 **`96.7%`**，`PC1_beta_spearman=1.0`）；
+  - 闭合分支（`beta=-1.2`）口袋距 Apo 最低 **`0.353 Å`**（全局 **`0.265 Å`**），口袋 `<1 Å` 命中率 **`50.0%`**，较参考 `lining_contact`（`6.7%`，最低 `0.841 Å`）提升 **`7.5×`**，且严格贴合 Apo ↔ Holo 物理测地线（避免默认 RMSD 的离路径骨架畸变）。
 
 ---
 
@@ -88,51 +78,46 @@ boltz-2/
 ### 1. 激活环境并运行测试
 ```bash
 source /home/ethan/boltz-2/.venv/bin/activate
-PYTHONPATH=/home/ethan/boltz-2 pytest -v tests/engine/ tests/perception/ tests/actions/ tests/knowledge/ tests/benchmarks/ tests/model/
+/home/ethan/boltz-2/.venv/bin/python -m pytest -v tests/engine tests/perception tests/actions tests/knowledge tests/benchmarks tests/agent
 ```
 
-### 2. 运行单蛋白引导采样（CLI）
+### 2. 运行零泄漏 LLM 自适应采样 Agent（CLI）
 ```bash
 export HTTP_PROXY=http://127.0.0.1:7890
 export HTTPS_PROXY=http://127.0.0.1:7890
+export NO_PROXY=127.0.0.1,localhost
 
-PYTHONPATH=/home/ethan/boltz-2 python -m engine.cli examples/prot_no_msa.yaml \
-  --out_dir ./guided_runs/prot_demo \
-  --mode hybrid \
-  --betas 0.0,2.0,4.0 \
+/home/ethan/boltz-2/.venv/bin/python -m agent.cli \
+  /path/to/target.fasta \
+  --target_id P62593 \
+  --out_dir ./agent_runs/P62593 \
+  --custom_cv_root ./custom_cvs \
+  --base_url http://127.0.0.1:3425/v1 \
+  --api_key magpie \
+  --model group/deepseek-flash \
+  --max_rounds 3 \
+  --sampling_steps 40 \
   --num_particles 5 \
-  --sampling_steps 100 \
-  --alpha 15.0
+  --use_msa_server
 ```
 
-### 3. 绘制对照实验结构的 RMSD 与 PCA 图
+### 3. 事后对照实验 Apo/Holo 评测
 ```bash
-PYTHONPATH=/home/ethan/boltz-2 python -m benchmarks.plotting \
-  --npz ./guided_runs/round_01/ensemble_coords.npz \
-  --fasta ./input.fasta \
-  --ref ./apo.cif:B \
-  --ref ./holo.cif:P \
-  --system_id Q27686 \
-  --out_dir ./benchmark_plots
+/home/ethan/boltz-2/.venv/bin/python -m benchmarks.evaluate_cryptic \
+  --run_dir ./agent_runs/P62593 \
+  --input_fasta /path/to/1pzo.fasta \
+  --apo_cif /path/to/1jwp.cif --apo_chain A \
+  --holo_cif /path/to/1pzo.cif --holo_chain A \
+  --ligand_name CBT
 ```
 
 ---
 
-## 待完善的方向
+## 持续迭代路线图
 
-1. **Agent 编排主循环（`agent/`）**：
-   - 接入推理/文本模型接口（如 DeepSeek API），实现 `perception → knowledge.ContextAssembler → LLM (tool call / JSON) → actions.ActionExecutor → WorkingMemory` 的自动化多轮闭环；
-   - 实现并对比两种停止判据：先在带事后评估反馈的对照调试模式下验证策略收敛，再过渡到完全无监督闭环（依据口袋体积/SASA 展开、ANM/PAE 主轴覆盖、物理通过率与 Affinity 变化自动收敛停止）。
-2. **多体系系统化基准评测（`benchmarks/`）**：
-   - 补齐 `crypticpockets`、`domainmotion`、`foldswitching`、`membranetransporters` 批量评测脚本与数据集清单；
-   - 增加口袋核壳 RMSD（以二级结构骨架对齐、仅度量口袋残基 RMSD）、口袋体积/SASA 变化曲线及与基线无引导采样 / 固定参数 ConforMix 的定量对比报告。
-3. **Binding Affinity 闭环集成与实测验收**：
-   - 在真实蛋白-配体隐秘口袋体系上完成 `engine.score_affinity()`（串行加载/卸载 `boltz2_aff.ckpt`）的端到端 GPU 验收，并将 `affinity_pred_value` / `affinity_probability_binary` 随 $\beta$ 的演化接入 `perception` 诊断与 `knowledge` 决策规则。
-4. **扩展 Boltz-2 原生条件旋钮与复杂体系支持**：
-   - 支持在多轮调优中动态切换 Boltz-2 Method Conditioning（X-ray / NMR / MD）与 Contact/Pocket Constraints（触发轻量 `TrunkCache` 重建）；
-   - 补充跨膜转运双门控、折叠切换等任务型复合 CV 模板，并开展多链复合物与核壳分离 RMSD 的真实 GPU 基准验证。
-5. **可选多模态渲染辅助通道**：
-   - 封装无头 PyMOL / Py3Dmol 固定视角渲染脚本（按 RMSF、PAE、配体距离着色），用于人工复盘或后续扩展多模态视觉模型输入。
+1. **SMC 早期高噪声步温和截断 + 逐 β 细粒度诊断**：解决高噪声步 `log_G` 尖峰导致的 `min_ess≈1.0` 粒子退化，并将逐 β 物理通过率、pLDDT/ipTM 及射线投射口袋开放度喂回 LLM，支持次轮自动聚焦最优分支。
+2. **纯 Apo（无配体）隐秘空腔感知器**：在 `perception/pocket.py` 中补充无配体条件下的几何空腔/半包埋裂隙检测，使 Agent 仅凭纯蛋白序列也能发现并打开隐秘口袋。
+3. **多体系隐秘口袋批量基准与 Affinity 闭环验收**：扩展至 `P0AEX9`（MBP）、`P69441`（腺苷酸激酶）、`Q16539`（p38 MAPK）等多元体系，形成系统化多蛋白对比榜单，并完成 `score_affinity()` 串行显存切换的端到端 GPU 验收。
 
 ---
 

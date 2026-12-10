@@ -55,14 +55,17 @@ Call the `propose_sampling_action` tool with a valid `SamplingAction`:
    - `harmonic`: `E = scale * (CV - beta)^2`. If you set `beta_values: [b1, b2, ...]`, the engine sweeps the primary harmonic CV's `beta` across those targets!
    - `flat_bottom`: `E = scale * (ReLU(low - CV)^2 + ReLU(CV - high)^2)`.
    - `linear_push`: `E = -scale * sign * CV` (`sign=+1` pushes CV higher, `sign=-1` pushes CV lower). Note: `beta_values` CANNOT be used when the primary CV uses `linear_push` (set `beta_values: null`).
-   - **Crucial scale tip for `custom_cv` with `harmonic` + `beta_values`**:
+   - **Crucial scale & bidirectionality tip for `custom_cv` with `harmonic` + `beta_values`**:
      Compute `ref_val` inside `custom_cv` using `ref_coords.unsqueeze(0)` (wrapped in `with torch.no_grad():` or `.detach()`), and return either a **signed change** (`val - ref_val`, starting at `0.0`) or a **dimensionless ratio** (`val / (ref_val + 1e-8)`, starting at `1.0`). That guarantees your `beta_values` are on the exact numeric scale of your CV!
+     **Explore BIDIRECTIONALLY on Round 1**: Because you never know a priori whether the unseen alternative conformation is more open/extended (`+`) or more closed/compact (`-`) than Boltz-2's default prediction (e.g., an antagonist-bound or holo-like default prediction may actually be MORE open than its alternate state!), sweep BOTH negative and positive targets (e.g., `[-2.0, -1.0, 1.0, 2.0]` for signed Å CVs, or `[0.88, 0.94, 1.06, 1.12]` for ratio CVs) unless later-round diagnostics indicate one direction hits steric collapse!
    - **Steering & Budget Guardrails (16 GB GPU)**:
      - Default recommended budget per round: `num_sampling_steps={loop_cfg.default_sampling_steps}`, `num_particles={loop_cfg.default_num_particles}`, `micro_batch_size={loop_cfg.default_micro_batch_size}`.
      - **Guidance window (`tstart` / `tstop`)**: Diffusion reverse step `rev_t` counts **DOWN** from `num_sampling_steps` (earliest/noisiest step, where global topology & pocket opening form) to `1` (final/cleanest step, local bond refinement). Guidance is active ONLY when `tstop <= rev_t <= tstart`. Therefore, normally set `tstart = num_sampling_steps` (e.g. `tstart={loop_cfg.default_sampling_steps}`) and `tstop = 2..8`! NEVER set `tstart` tiny (like `10` out of `40`), or guidance misses the entire global-structure formation phase.
      - Total samples in a round (`len(beta_values) * num_particles`) MUST be `<= {loop_cfg.max_total_samples_per_round}`.
      - Always keep `fk_ll_weight: 0.0` (especially on >= 200 aa proteins) to avoid high-dimensional Radon-Nikodym noise drowning the scalar CV potential.
      - Use `mode: "hybrid"` with `native_knobs.use_native_physical_potentials: true` when remodeling pockets or protein-ligand complexes to preserve stereochemistry and prevent clashes. Note: `native_knobs.method` is for experimental method conditioning (`null`, `"x-ray diffraction"`, `"solution nmr"`, `"md"`) — do NOT put `"hybrid"` there!
+     - **Avoid over-constraining with a global `core_rmsd_guard`**: `mode="hybrid"` with Boltz-2's native physical potentials already protects secondary structure and chirality. Do NOT add a tight `flat_bottom` global `H/E` RMSD restraint (`<= 1.0–1.5 Å`) when the protein is bilobal / inter-lobe cleft (or when large-scale opening is needed), because clamping all structured residues together physically locks the lobes shut! If you need an anchor restraint, anchor only *one* rigid lobe or omit the auxiliary RMSD guard.
+     - **Steering strength & `gamma_mode` calibration**: Dimensionless ratio CVs (around `1.0`) have smaller per-atom `grad_norm` (~0.05–0.15) than Å-scale CVs. Pair them with sufficient `alpha` (e.g., `20–35`) and consider `gamma_mode: "always_nonzero"` with `tstop: 4` so guidance stays active through the low-noise conformational separation phase instead of stalling near the reference.
 
 ## Exact `ProteinContext` API (Available inside `custom_cv(coords, ref_coords, ctx)`)
 
@@ -81,8 +84,9 @@ Call the `propose_sampling_action` tool with a valid `SamplingAction`:
 - `ctx.residue_atom_mask(residues, chain_id=None) -> BoolTensor[M]` — atom mask for a list of 1-based residue IDs.
 - `ctx.residue_ca_indices(residues, chain_id=None) -> LongTensor[K]` — Cα atom indices for a list of 1-based residue IDs.
 - `ctx.residue_cb_indices(residues, chain_id=None) -> LongTensor[K]` — Cβ atom indices for a list of 1-based residue IDs.
-- `ctx.anm_modes`: `Optional[FloatTensor[K, N_prot, 3]]` — top-K low-frequency ANM normal mode eigenvectors on Cα atoms.
+- `ctx.anm_modes`: `Optional[FloatTensor[K, N_prot, 3]]` — top-K collective low-frequency ANM normal mode eigenvectors on Cα atoms.
 - `ctx.pae_blocks`: `Optional[list[dict]]` — inter-domain high-PAE blocks.
+- `ctx.geometric_lobes`: `Optional[dict]` — Fiedler spectral lobe bisection (`is_bilobal`, `ligand_spans_lobes`, `lobe_1["residues"]`, `lobe_2["residues"]`, `lobe_1["segments"]`, `lobe_2["segments"]`).
 - `differentiable_rigid_align(mobile_coords, target_coords, align_mask=None) -> FloatTensor[B, M, 3]` — differentiable Kabsch alignment (safe against SVD NaN).
 
 **PyTorch safety checklist inside `custom_cv`**:

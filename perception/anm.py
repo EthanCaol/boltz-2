@@ -153,7 +153,7 @@ def compute_anm_modes(
         )
 
     H = build_anm_hessian(coords, cutoff=cutoff, gamma=gamma)
-    k_req = min(n_modes + 8, 3 * N - 1)
+    k_req = min(max(n_modes + 12, 16), 3 * N - 1)
 
     if 3 * N <= 2400:
         eigvals, eigvecs = eigh(H, subset_by_index=[0, k_req - 1])
@@ -166,8 +166,7 @@ def compute_anm_modes(
 
     # Filter out the 6 zero rigid-body modes (and any near-zero disconnected modes)
     nonzero = np.where(eigvals > 1e-5)[0]
-    selected = nonzero[:n_modes]
-    if len(selected) == 0:
+    if len(nonzero) == 0:
         return ANMAnalysisResult(
             num_residues=N,
             cutoff=cutoff,
@@ -177,6 +176,26 @@ def compute_anm_modes(
             overall_mobility_top_segments=[],
             dominant_motion_class="local_loop",
         )
+
+    # Deprioritize spurious ultra-localized tip-wagging modes (e.g. loose terminal/tip spikes
+    # with collectivity < 0.05) so true collective hinge/cavity modes surface cleanly.
+    collective_idx: list[int] = []
+    fallback_idx: list[int] = []
+    for cand in nonzero:
+        vec_c = eigvecs[:, cand].reshape(N, 3)
+        sq = np.sum(vec_c * vec_c, axis=-1)
+        sq = sq / max(float(np.sum(sq)), 1e-12)
+        p_safe = np.maximum(sq, 1e-15)
+        coll = float(np.exp(-float(np.sum(p_safe * np.log(p_safe)))) / max(N, 1))
+        term_frac = float(sq[: min(5, N)].sum() + sq[max(0, N - 5) :].sum())
+        is_tip_artifact = (N >= 30) and (coll < 0.05 or (coll < 0.08 and term_frac > 0.50))
+        if is_tip_artifact:
+            fallback_idx.append(int(cand))
+        else:
+            collective_idx.append(int(cand))
+
+    chosen = (collective_idx + fallback_idx)[:n_modes]
+    selected = np.asarray(chosen, dtype=np.int64)
 
     sel_vals = eigvals[selected].astype(np.float64)
     sel_vecs = eigvecs[:, selected].T.reshape(len(selected), N, 3)  # [K, N, 3]

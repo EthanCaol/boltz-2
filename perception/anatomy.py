@@ -7,6 +7,7 @@ from typing import Any, Optional, Sequence
 import numpy as np
 import torch
 from scipy.cluster.hierarchy import fcluster, linkage
+from scipy.linalg import eigh
 from scipy.spatial.distance import squareform
 from torch import Tensor
 
@@ -210,6 +211,117 @@ def detect_domains_from_pae_or_coords(
     return domains, pae_blocks, clean_labels
 
 
+def _mask_to_segments(mask: np.ndarray, res_ids: np.ndarray, min_seg_len: int = 4) -> list[list[int]]:
+    """Collapse a boolean residue mask into contiguous ``[start_res, end_res]`` segments."""
+    idx = np.where(mask)[0]
+    if len(idx) == 0:
+        return []
+    segs: list[list[int]] = []
+    start = int(res_ids[idx[0]])
+    prev = start
+    for k in idx[1:]:
+        r = int(res_ids[k])
+        if r == prev + 1:
+            prev = r
+        else:
+            if (prev - start + 1) >= min_seg_len:
+                segs.append([start, prev])
+            start = prev = r
+    if (prev - start + 1) >= min_seg_len:
+        segs.append([start, prev])
+    return segs
+
+
+def detect_geometric_lobes(
+    ca_coords: Optional[np.ndarray],
+    res_ids: np.ndarray,
+    lig_coords: Optional[np.ndarray] = None,
+    contact_cutoff: float = 10.0,
+    contact_sigma: float = 6.0,
+    lambda2_threshold: float = 0.030,
+    ncut_threshold: float = 0.12,
+    min_lobe_len: int = 25,
+) -> dict[str, Any]:
+    """Detect bilobal / clamshell subdomain architecture via Fiedler spectral bisection.
+
+    Unlike PAE-only clustering (which merges two tightly-packed lobes into 1 domain when
+    Boltz-2 is high-confidence in a closed state), spectral bisection of the Cα contact graph
+    identifies geometric lobes and discontinuous multi-segment domains purely from 3D coordinates.
+    """
+    N = len(res_ids)
+    if ca_coords is None or N < min_lobe_len * 2:
+        return {"is_bilobal": False, "lambda2": None, "ncut": None, "ligand_spans_lobes": False}
+
+    diff = ca_coords[:, None, :] - ca_coords[None, :, :]
+    dist = np.sqrt(np.sum(diff * diff, axis=-1))
+    A = np.where((dist > 0.0) & (dist < contact_cutoff), np.exp(-(dist * dist) / (2.0 * contact_sigma * contact_sigma)), 0.0)
+    deg = A.sum(axis=1)
+    if float(np.min(deg)) < 1e-8:
+        # Ensure graph connectivity along backbone
+        for i in range(N - 1):
+            A[i, i + 1] = max(A[i, i + 1], 0.1)
+            A[i + 1, i] = max(A[i + 1, i], 0.1)
+        deg = A.sum(axis=1)
+
+    inv_sqrt_d = 1.0 / np.sqrt(np.maximum(deg, 1e-12))
+    L_sym = np.eye(N, dtype=np.float64) - (A * inv_sqrt_d[:, None] * inv_sqrt_d[None, :])
+    evals, evecs = eigh(L_sym, subset_by_index=[0, min(2, N - 1)])
+    lambda2 = float(evals[1]) if len(evals) > 1 else 1.0
+    fiedler = evecs[:, 1] * inv_sqrt_d if len(evals) > 1 else np.ones(N)
+
+    m1 = fiedler >= 0.0
+    m2 = ~m1
+    # Canonical ordering: Lobe 1 has smaller median residue index
+    if m1.any() and m2.any() and float(np.median(res_ids[m1])) > float(np.median(res_ids[m2])):
+        m1, m2 = m2, m1
+
+    n1, n2 = int(m1.sum()), int(m2.sum())
+    vol1 = float(deg[m1].sum())
+    vol2 = float(deg[m2].sum())
+    cut = float(A[np.ix_(m1, m2)].sum())
+    ncut = cut * (1.0 / max(vol1, 1e-12) + 1.0 / max(vol2, 1e-12))
+
+    is_bilobal = (
+        lambda2 < lambda2_threshold
+        and ncut < ncut_threshold
+        and n1 >= min_lobe_len
+        and n2 >= min_lobe_len
+    )
+
+    lin1, lin2 = 0, 0
+    ligand_spans_lobes = False
+    if lig_coords is not None and len(lig_coords) > 0:
+        d_lig = np.sqrt(np.sum((ca_coords[:, None, :] - lig_coords[None, :, :]) ** 2, axis=-1)).min(axis=1)
+        lin_mask = d_lig < 8.0
+        lin1 = int((lin_mask & m1).sum())
+        lin2 = int((lin_mask & m2).sum())
+        total_lin = max(lin1 + lin2, 1)
+        ligand_spans_lobes = (
+            is_bilobal
+            and min(lin1, lin2) >= 3
+            and (min(lin1, lin2) / total_lin) >= 0.15
+        )
+
+    return {
+        "is_bilobal": bool(is_bilobal),
+        "lambda2": round(lambda2, 4),
+        "ncut": round(ncut, 4),
+        "ligand_spans_lobes": bool(ligand_spans_lobes),
+        "lobe_1": {
+            "length": n1,
+            "segments": _mask_to_segments(m1, res_ids),
+            "residues": [int(r) for r in res_ids[m1]],
+            "lining_8A_count": lin1,
+        },
+        "lobe_2": {
+            "length": n2,
+            "segments": _mask_to_segments(m2, res_ids),
+            "residues": [int(r) for r in res_ids[m2]],
+            "lining_8A_count": lin2,
+        },
+    }
+
+
 def _extract_flexible_loops(
     plddt_prot: Optional[np.ndarray],
     res_ids: np.ndarray,
@@ -320,6 +432,17 @@ def analyze_static_anatomy(
         pae_threshold=pae_domain_threshold,
     )
 
+    # Geometric spectral lobe detection (catches high-confidence closed bilobal clamshells)
+    lig_coords_np: Optional[np.ndarray] = None
+    if ctx.ref_coords is not None and ctx.lig_idx.numel() > 0:
+        lig_idx_np = ctx.lig_idx.detach().cpu().numpy()
+        lig_coords_np = ctx.ref_coords.detach().cpu().numpy()[lig_idx_np].astype(np.float64)
+    geo_lobes = detect_geometric_lobes(
+        ca_coords=ca_coords,
+        res_ids=res_ids,
+        lig_coords=lig_coords_np,
+    )
+
     # ANM elastic network modes
     if ca_coords is not None:
         anm_res = compute_anm_modes(
@@ -357,12 +480,25 @@ def analyze_static_anatomy(
             lig_location = "inter_domain_interface" if len(touched_doms) >= 2 else "intra_domain"
         else:
             lig_location = "intra_domain"
+        if lig_location == "intra_domain" and geo_lobes.get("ligand_spans_lobes", False):
+            lig_location = "inter_lobe_cleft"
 
-    # Optionally populate ProteinContext.pae_blocks and ProteinContext.anm_modes for custom_cv
+    # Optionally populate ProteinContext.pae_blocks, anm_modes, and geometric_lobes for custom_cv
     if enrich_ctx:
         ctx.pae_blocks = pae_blocks
         if anm_res.modes.size > 0:
             ctx.anm_modes = torch.from_numpy(anm_res.modes).to(device=ctx.device, dtype=torch.float32)
+        ctx.geometric_lobes = geo_lobes
+
+    # Compact geometric lobes summary for report (omit full residue lists; kept on ctx.geometric_lobes)
+    compact_lobes = {
+        k: (
+            {sk: sv for sk, sv in v.items() if sk != "residues"}
+            if isinstance(v, dict)
+            else v
+        )
+        for k, v in geo_lobes.items()
+    }
 
     # Compact domain dicts for JSON report (omit huge residue arrays when domains > 100 aa, keep range)
     compact_domains = [
@@ -390,5 +526,6 @@ def analyze_static_anatomy(
         affinity_baseline=affinity,
         anm=anm_res.to_dict(),
         pocket=pocket_profile.to_dict(),
+        geometric_lobes=compact_lobes,
     )
     return report, anm_res

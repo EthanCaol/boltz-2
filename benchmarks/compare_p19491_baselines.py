@@ -302,8 +302,20 @@ def main(
         axes[1].scatter(pa, ph, color=palette[idx_m], alpha=0.65, s=65, label=label)
 
     for ax, rdist, title, xl, yl in [
-        (axes[0], ref_g, f"Global Cα RMSD (Apo–Holo={ref_g:.2f} Å)", "Global Cα RMSD to Apo 1my1_C (Å)", "Global Cα RMSD to Holo 1ftl_A (Å)"),
-        (axes[1], ref_p, f"Pocket Cα RMSD (n=13, Apo–Holo={ref_p:.2f} Å)", "Pocket Cα RMSD to Apo 1my1_C (Å)", "Pocket Cα RMSD to Holo 1ftl_A (Å)"),
+        (
+            axes[0],
+            ref_g,
+            f"Global Cα RMSD (Apo–Holo={ref_g:.2f} Å)",
+            f"Global Cα RMSD to Apo {ref_apo.name} (Å)",
+            f"Global Cα RMSD to Holo {ref_holo.name} (Å)",
+        ),
+        (
+            axes[1],
+            ref_p,
+            f"Pocket Cα RMSD (n={int(c_pocket.sum())}, Apo–Holo={ref_p:.2f} Å)",
+            f"Pocket Cα RMSD to Apo {ref_apo.name} (Å)",
+            f"Pocket Cα RMSD to Holo {ref_holo.name} (Å)",
+        ),
     ]:
         ax.plot([0, rdist], [rdist, 0], "k--", alpha=0.35)
         ax.scatter([0.0, rdist], [rdist, 0.0], c="darkblue", marker="D", s=110, zorder=10, label="Exp Apo/Holo")
@@ -333,8 +345,8 @@ def main(
         axes[2].scatter(proj[off : off + nk, 0], proj[off : off + nk, 1], color=palette[idx_m], alpha=0.65, s=65, label=label)
         off += nk
     axes[2].scatter([p_apo[0, 0], p_holo[0, 0]], [p_apo[0, 1], p_holo[0, 1]], c="darkblue", marker="D", s=110, zorder=10, label="Exp Apo/Holo")
-    axes[2].annotate("Apo (1my1)", (p_apo[0, 0], p_apo[0, 1]), xytext=(5, 5), textcoords="offset points", fontsize=8, color="darkblue")
-    axes[2].annotate("Holo (1ftl)", (p_holo[0, 0], p_holo[0, 1]), xytext=(5, 5), textcoords="offset points", fontsize=8, color="darkblue")
+    axes[2].annotate(f"Apo ({ref_apo.name})", (p_apo[0, 0], p_apo[0, 1]), xytext=(5, 5), textcoords="offset points", fontsize=8, color="darkblue")
+    axes[2].annotate(f"Holo ({ref_holo.name})", (p_holo[0, 0], p_holo[0, 1]), xytext=(5, 5), textcoords="offset points", fontsize=8, color="darkblue")
     axes[2].set_xlabel(f"PC1 ({vp[0]:.1f}%)")
     axes[2].set_ylabel(f"PC2 ({vp[1]:.1f}%)")
     axes[2].set_title("Cα Distance-Matrix PCA (All Methods)")
@@ -342,7 +354,7 @@ def main(
     axes[2].grid(alpha=0.2)
 
     fig.tight_layout()
-    png_path = out_root / "p19491_head_to_head.png"
+    png_path = out_root / f"{Path(out_root).name}.png"
     fig.savefig(png_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
 

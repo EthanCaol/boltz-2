@@ -151,3 +151,27 @@ def test_ensemble_diagnostics_rmsf_pca_and_flags():
     assert "0" in diag.target_achievement and "4" in diag.target_achievement
     md = diag.to_markdown()
     assert "Ensemble Diagnostic Report" in md and "Target Achievement" in md
+
+
+def test_detect_geometric_lobes_bilobal_vs_single_globule():
+    from perception.anatomy import detect_geometric_lobes
+
+    rng = np.random.default_rng(7)
+    # 1. Bilobal clamshell: two 35-residue clusters separated by 18 A, connected by a 2-residue hinge, ligand in cleft
+    lobe_a = rng.normal(loc=[-9.0, 0.0, 0.0], scale=3.2, size=(35, 3))
+    hinge = np.array([[-3.0, 0.0, 0.0], [3.0, 0.0, 0.0]])
+    lobe_b = rng.normal(loc=[9.0, 0.0, 0.0], scale=3.2, size=(35, 3))
+    ca_bi = np.vstack([lobe_a, hinge, lobe_b])
+    res_bi = np.arange(1, len(ca_bi) + 1)
+    lig_cleft = np.array([[0.0, 0.0, 0.0], [-2.5, 0.5, 0.0], [2.5, -0.5, 0.0]])
+
+    res_lobes = detect_geometric_lobes(ca_bi, res_bi, lig_coords=lig_cleft)
+    assert res_lobes["is_bilobal"] is True
+    assert res_lobes["lambda2"] < 0.03
+    assert res_lobes["ncut"] < 0.12
+
+    # 2. Single compact globule (60 residues) should NOT be flagged as bilobal
+    ca_single = rng.normal(loc=[0.0, 0.0, 0.0], scale=4.2, size=(60, 3))
+    res_single = np.arange(1, 61)
+    res_glob = detect_geometric_lobes(ca_single, res_single)
+    assert res_glob["is_bilobal"] is False

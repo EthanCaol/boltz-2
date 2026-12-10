@@ -24,6 +24,7 @@ class StaticAnatomyReport:
     affinity_baseline: Optional[dict[str, float]] = None
     anm: dict[str, Any] = field(default_factory=dict)
     pocket: dict[str, Any] = field(default_factory=dict)
+    geometric_lobes: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -62,6 +63,30 @@ class StaticAnatomyReport:
                     f"mean_PAE={blk['mean_pae']:.2f} Å (max={blk['max_pae']:.2f} Å)"
                 )
 
+        if self.geometric_lobes and self.geometric_lobes.get("is_bilobal"):
+            gl = self.geometric_lobes
+            l1 = gl.get("lobe_1", {})
+            l2 = gl.get("lobe_2", {})
+            s1 = ", ".join(f"{a}-{b}" for a, b in l1.get("segments", []))
+            s2 = ", ".join(f"{a}-{b}" for a, b in l2.get("segments", []))
+            lines.append("")
+            lines.append(
+                f"### Geometric Subdomain / Lobe Architecture (Bilobal detected: "
+                f"lambda2={gl.get('lambda2')}, ncut={gl.get('ncut')}, "
+                f"ligand_spans_lobes={gl.get('ligand_spans_lobes')})"
+            )
+            lines.append(
+                f"- **Lobe 1** (len={l1.get('length')}, lining_8A={l1.get('lining_8A_count')}): segments=[{s1}]"
+            )
+            lines.append(
+                f"- **Lobe 2** (len={l2.get('length')}, lining_8A={l2.get('lining_8A_count')}): segments=[{s2}]"
+            )
+            if gl.get("ligand_spans_lobes"):
+                lines.append(
+                    "- **Structural cue**: Ligand sits in an **inter-lobe cleft** spanning both rigid lobes "
+                    "(high PAE confidence reflects a tightly closed holo-like state, NOT absence of inter-lobe motion)."
+                )
+
         if self.flexible_loop_regions:
             fl = ", ".join(
                 f"{r['start_res']}-{r['end_res']} (pLDDT={r['mean_plddt']:.2f})"
@@ -96,8 +121,11 @@ class StaticAnatomyReport:
                 f"lining_Rg={self.pocket.get('lining_rg')} Å | SASA={self.pocket.get('lining_sasa')} Å²"
             )
             for sname, sinfo in self.pocket.get("shells", {}).items():
+                extra = ""
+                if sname == "0-5A" and sinfo.get("residues"):
+                    extra = f", residues={sinfo['residues']}"
                 lines.append(
-                    f"- Shell `{sname}`: {sinfo['count']} residues (SS={sinfo['ss_counts']})"
+                    f"- Shell `{sname}`: {sinfo['count']} residues (SS={sinfo['ss_counts']}{extra})"
                 )
             pairs = self.pocket.get("critical_cb_pairs", [])
             if pairs:
