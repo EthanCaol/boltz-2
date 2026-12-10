@@ -8,6 +8,7 @@ from typing import Any, Optional, Sequence
 
 import numpy as np
 import torch
+from scipy.spatial import cKDTree
 
 from engine.context import ProteinContext
 
@@ -138,16 +139,139 @@ class PocketProfile:
     """Multi-shell pocket environment, ray-casting geometry, SASA, and critical CB-CB pairs."""
 
     has_pocket_center: bool
-    center_source: str  # "ligand" | "custom_residues" | "none"
+    center_source: str  # "ligand" | "custom_residues" | "apo_cavity_grid" | "none"
     shells: dict[str, dict[str, Any]] = field(default_factory=dict)
     ray_cast: dict[str, Any] = field(default_factory=dict)
     lining_rg: Optional[float] = None
     lining_sasa: Optional[float] = None
     pocket_state_hint: str = "unknown"  # "closed_buried" | "partially_open" | "open_exposed"
     critical_cb_pairs: list[dict[str, Any]] = field(default_factory=list)
+    apo_cavities: list[dict[str, Any]] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def detect_apo_cavities(
+    protein_coords: np.ndarray,
+    protein_res_ids: np.ndarray,
+    grid_spacing: float = 2.0,
+    min_atom_dist: float = 2.8,
+    max_atom_dist: float = 5.5,
+    min_neighbors_8A: int = 8,
+    min_burial: float = 0.55,
+    cluster_cutoff: float = 3.6,
+    max_cavities: int = 3,
+) -> list[dict[str, Any]]:
+    """Pure-NumPy/SciPy geometric cavity & concave-cleft detector for ligand-free Apo proteins.
+
+    Places a 3D probe grid across the protein bounding box, filters for clash-free surface/interior
+    voids surrounded by protein atoms, scores each probe by 32-ray Fibonacci burial, and clusters
+    buried probe voxels into ranked putative binding pockets.
+    """
+    coords = np.asarray(protein_coords, dtype=np.float64)
+    if len(coords) < 20:
+        return []
+
+    tree = cKDTree(coords)
+    lo = coords.min(axis=0) - 2.0
+    hi = coords.max(axis=0) + 2.0
+    xs = np.arange(lo[0], hi[0] + grid_spacing, grid_spacing)
+    ys = np.arange(lo[1], hi[1] + grid_spacing, grid_spacing)
+    zs = np.arange(lo[2], hi[2] + grid_spacing, grid_spacing)
+    if len(xs) * len(ys) * len(zs) > 250_000:
+        # Adapt grid spacing slightly for giant proteins (>1000 aa)
+        grid_spacing = 2.5
+        xs = np.arange(lo[0], hi[0] + grid_spacing, grid_spacing)
+        ys = np.arange(lo[1], hi[1] + grid_spacing, grid_spacing)
+        zs = np.arange(lo[2], hi[2] + grid_spacing, grid_spacing)
+
+    gx, gy, gz = np.meshgrid(xs, ys, zs, indexing="ij")
+    grid_pts = np.stack([gx.ravel(), gy.ravel(), gz.ravel()], axis=-1)
+
+    d_near, _ = tree.query(grid_pts, k=1)
+    cand_mask = (d_near >= min_atom_dist) & (d_near <= max_atom_dist)
+    cands = grid_pts[cand_mask]
+    if len(cands) == 0:
+        return []
+
+    # Keep only candidates with sufficient local protein atom enclosure within 8 Å
+    nbr_lists = tree.query_ball_point(cands, r=8.0)
+    nbr_counts = np.array([len(lst) for lst in nbr_lists], dtype=np.int32)
+    keep = nbr_counts >= min_neighbors_8A
+    cands = cands[keep]
+    if len(cands) == 0:
+        return []
+
+    # Score candidate probes by fast 32-ray Fibonacci burial
+    burials = np.zeros(len(cands), dtype=np.float64)
+    for i, pt in enumerate(cands):
+        rc = ray_cast_pocket(
+            origin=pt,
+            protein_coords=coords,
+            protein_res_ids=protein_res_ids,
+            n_rays=32,
+            max_ray_distance=12.0,
+            atom_radius=1.75,
+        )
+        burials[i] = rc["burial_fraction"]
+
+    buried_mask = burials >= min_burial
+    pts = cands[buried_mask]
+    b_vals = burials[buried_mask]
+    if len(pts) == 0:
+        return []
+
+    # Connected-component clustering of buried cavity voxels within `cluster_cutoff`
+    pt_tree = cKDTree(pts)
+    adj = pt_tree.query_ball_point(pts, r=cluster_cutoff)
+    visited = np.zeros(len(pts), dtype=bool)
+    clusters: list[list[int]] = []
+    for i in range(len(pts)):
+        if visited[i]:
+            continue
+        stack = [i]
+        visited[i] = True
+        comp: list[int] = []
+        while stack:
+            cur = stack.pop()
+            comp.append(cur)
+            for nb in adj[cur]:
+                if not visited[nb]:
+                    visited[nb] = True
+                    stack.append(nb)
+        if len(comp) >= 3:
+            clusters.append(comp)
+
+    if not clusters:
+        # Fallback: take top-burial singletons grouped around the highest-burial probe
+        best_i = int(np.argmax(b_vals))
+        clusters = [[best_i]]
+
+    cavities: list[dict[str, Any]] = []
+    for comp in clusters:
+        c_pts = pts[comp]
+        c_bur = b_vals[comp]
+        centroid = c_pts.mean(axis=0)
+        vol_est = float(len(comp) * (grid_spacing**3))
+        score = float(len(comp) * np.mean(c_bur))
+        # Nearby residues within 5.0 A of any voxel in the cavity cluster
+        d_c = np.linalg.norm(coords[:, None, :] - c_pts[None, :, :], axis=-1).min(axis=-1)
+        lining_res = sorted({int(protein_res_ids[a]) for a in np.where(d_c < 5.0)[0]})
+        cavities.append(
+            {
+                "center": [round(float(x), 3) for x in centroid],
+                "num_voxels": len(comp),
+                "approx_volume_A3": round(vol_est, 1),
+                "mean_burial": round(float(np.mean(c_bur)), 3),
+                "score": round(score, 2),
+                "lining_residues": lining_res,
+                "_probe_pts": c_pts,
+            }
+        )
+
+    cavities.sort(key=lambda x: x["score"], reverse=True)
+    return cavities[:max_cavities]
 
 
 def analyze_pocket_environment(
@@ -159,6 +283,7 @@ def analyze_pocket_environment(
     min_seq_sep: int = 4,
     n_rays: int = 256,
     max_ray_distance: float = 15.0,
+    enable_apo_cavity_detection: bool = True,
 ) -> PocketProfile:
     """Analyze multi-shell pocket composition, ray-cast burial, SASA, and critical CB pairs."""
     xyz_t = coords if coords is not None else ctx.ref_coords
@@ -179,6 +304,7 @@ def analyze_pocket_environment(
 
     # Determine pocket anchor coordinates
     lig_idx = ctx.lig_idx.detach().cpu().numpy()
+    apo_cavities_clean: list[dict[str, Any]] = []
     if len(lig_idx) > 0:
         anchor_xyz = xyz[lig_idx]
         origin = anchor_xyz.mean(axis=0)
@@ -190,6 +316,18 @@ def analyze_pocket_environment(
         anchor_xyz = xyz[ca_sel]
         origin = anchor_xyz.mean(axis=0)
         center_source = "custom_residues"
+    elif enable_apo_cavity_detection:
+        raw_cavs = detect_apo_cavities(prot_xyz, prot_res_ids)
+        if not raw_cavs:
+            return PocketProfile(has_pocket_center=False, center_source="none")
+        top_cav = raw_cavs[0]
+        anchor_xyz = top_cav["_probe_pts"]
+        origin = np.asarray(top_cav["center"], dtype=np.float64)
+        center_source = "apo_cavity_grid"
+        apo_cavities_clean = [
+            {k: v for k, v in cav.items() if not k.startswith("_")}
+            for cav in raw_cavs
+        ]
     else:
         return PocketProfile(has_pocket_center=False, center_source="none")
 
@@ -312,4 +450,5 @@ def analyze_pocket_environment(
         lining_sasa=lining_sasa,
         pocket_state_hint=state_hint,
         critical_cb_pairs=critical_pairs[:25],
+        apo_cavities=apo_cavities_clean,
     )

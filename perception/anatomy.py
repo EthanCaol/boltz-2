@@ -483,12 +483,18 @@ def analyze_static_anatomy(
         if lig_location == "intra_domain" and geo_lobes.get("ligand_spans_lobes", False):
             lig_location = "inter_lobe_cleft"
 
-    # Optionally populate ProteinContext.pae_blocks, anm_modes, and geometric_lobes for custom_cv
+    # Optionally populate ProteinContext.pae_blocks, anm_modes, geometric_lobes, and apo lining_idx
     if enrich_ctx:
         ctx.pae_blocks = pae_blocks
         if anm_res.modes.size > 0:
             ctx.anm_modes = torch.from_numpy(anm_res.modes).to(device=ctx.device, dtype=torch.float32)
         ctx.geometric_lobes = geo_lobes
+        if (ctx.lining_idx is None or ctx.lining_idx.numel() == 0) and pocket_profile.has_pocket_center:
+            inner_res = pocket_profile.shells.get("0-5A", {}).get("residues", [])
+            if inner_res:
+                apo_lin_cb = ctx.residue_cb_indices(inner_res)
+                if apo_lin_cb.numel() >= 2:
+                    ctx.lining_idx = apo_lin_cb.to(ctx.device)
 
     # Compact geometric lobes summary for report (omit full residue lists; kept on ctx.geometric_lobes)
     compact_lobes = {

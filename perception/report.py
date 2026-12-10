@@ -131,6 +131,14 @@ class StaticAnatomyReport:
             if pairs:
                 p_str = ", ".join(f"({p['res_i']},{p['res_j']}:{p['dist_A']}Å)" for p in pairs[:8])
                 lines.append(f"- **Critical CB-CB pairs (6–9 Å)**: {p_str}")
+            apo_cavs = self.pocket.get("apo_cavities", [])
+            if apo_cavs:
+                lines.append("- **Detected Apo Putative Cavities**:")
+                for ci, cav in enumerate(apo_cavs[:3], start=1):
+                    lines.append(
+                        f"  - Cavity {ci}: vol≈{cav['approx_volume_A3']} Å³, burial={cav['mean_burial']}, "
+                        f"lining={cav['lining_residues'][:12]}"
+                    )
 
         return "\n".join(lines)
 

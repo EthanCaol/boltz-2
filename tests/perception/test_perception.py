@@ -175,3 +175,18 @@ def test_detect_geometric_lobes_bilobal_vs_single_globule():
     res_single = np.arange(1, 61)
     res_glob = detect_geometric_lobes(ca_single, res_single)
     assert res_glob["is_bilobal"] is False
+
+
+def test_detect_apo_cavities_on_hollow_shell():
+    from perception.pocket import _fibonacci_sphere, detect_apo_cavities
+
+    # Construct a hollow protein sphere of radius 7.5 A around origin -> guaranteed buried interior cavity
+    u = _fibonacci_sphere(90)
+    shell_atoms = u * 7.5
+    res_ids = np.arange(1, len(shell_atoms) + 1, dtype=np.int64)
+    cavs = detect_apo_cavities(shell_atoms, res_ids, grid_spacing=2.0)
+    assert len(cavs) >= 1
+    top = cavs[0]
+    assert np.linalg.norm(np.array(top["center"])) < 2.5
+    assert top["mean_burial"] >= 0.70
+    assert len(top["lining_residues"]) >= 5
