@@ -109,18 +109,26 @@ class AdaptiveSamplingAgent:
         messages: list[dict[str, Any]],
         ctx: ProteinContext,
         memory: WorkingMemory,
+        trace_path: Optional[Path] = None,
     ) -> tuple[SamplingAction, LLMResponse, Optional[dict[str, Any]], list[dict[str, Any]], int]:
         """Call LLM with self-healing retry loop over schema, validator, and AST/autograd sandbox."""
         conv = list(messages)
         attempts_log: list[dict[str, Any]] = []
         max_attempts = 1 + int(self.loop_config.max_retries_per_round)
 
+        # Hide `stop` / `stop_reason` from the tool schema on Round 1 when stopping is disallowed
+        schema_for_round = json.loads(json.dumps(self.tool_schema))
+        if round_idx == 1 and not self.loop_config.allow_stop_on_round_1:
+            props = schema_for_round.get("properties", {})
+            props.pop("stop", None)
+            props.pop("stop_reason", None)
+
         last_errors: list[str] = []
         for attempt in range(1, max_attempts + 1):
             try:
                 llm_resp = self.llm_client.propose_action(
                     messages=conv,
-                    action_schema=self.tool_schema,
+                    action_schema=schema_for_round,
                 )
             except Exception as exc:
                 err_msg = f"LLM call / JSON parsing error: {exc}"
@@ -152,7 +160,11 @@ class AdaptiveSamplingAgent:
 
             if action is not None:
                 if round_idx == 1 and action.stop and not self.loop_config.allow_stop_on_round_1:
-                    errors.append("Cannot set stop=true on Round 1; propose a concrete sampling action first.")
+                    if action.custom_cv is not None or action.cvs:
+                        action.stop = False
+                        action.stop_reason = ""
+                    else:
+                        errors.append("Cannot set stop=true on Round 1; propose a concrete sampling action first.")
 
                 val = validate_action(
                     action,
@@ -205,6 +217,16 @@ class AdaptiveSamplingAgent:
                     "content": build_retry_feedback_prompt(errors),
                 }
             )
+            if trace_path is not None:
+                trace_path.parent.mkdir(parents=True, exist_ok=True)
+                trace_path.write_text(
+                    json.dumps(
+                        {"round_idx": round_idx, "attempts": attempts_log, "last_errors": last_errors},
+                        indent=2,
+                        ensure_ascii=False,
+                    ),
+                    encoding="utf-8",
+                )
 
         msg = (
             f"LLM failed to produce a valid SamplingAction in Round {round_idx} "
@@ -267,18 +289,30 @@ class AdaptiveSamplingAgent:
                 {"role": "user", "content": user_prompt},
             ]
 
-            action, llm_resp, custom_cv_report, attempts_log, retries_used = (
-                self._propose_valid_action(
-                    round_idx=round_idx,
-                    messages=messages,
-                    ctx=ctx,
-                    memory=memory,
-                )
-            )
-
             round_dir = out_root / f"round_{round_idx:02d}"
             round_dir.mkdir(parents=True, exist_ok=True)
             (round_dir / "context_prompt.md").write_text(user_prompt, encoding="utf-8")
+
+            try:
+                action, llm_resp, custom_cv_report, attempts_log, retries_used = (
+                    self._propose_valid_action(
+                        round_idx=round_idx,
+                        messages=messages,
+                        ctx=ctx,
+                        memory=memory,
+                        trace_path=round_dir / "llm_trace.json",
+                    )
+                )
+            except RuntimeError as exc:
+                if round_idx > 1 and round_summaries:
+                    print(
+                        f"[agent] Warning: Round {round_idx} failed ({exc}); preserving "
+                        f"{len(round_summaries)} completed round(s) and exiting cleanly.",
+                        flush=True,
+                    )
+                    break
+                raise
+
             (round_dir / "llm_trace.json").write_text(
                 json.dumps(
                     {

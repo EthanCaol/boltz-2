@@ -1,0 +1,80 @@
+[
+  {
+    "target_id": "P0AEX9",
+    "round_idx": 1,
+    "cv_name": "inter_lobe_hinge_gape",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P0AEX9/round_01_inter_lobe_hinge_gape.py",
+    "description": "Signed (Angstrom) inter-lobe hinge coordinate: 0.5*(change in C-alpha centroid distance between the N/C-terminal lobe 1-111+260-344 and the central lobe 112-259) + 0.5*(change in mean cross-cleft CB-CB distance between pocket-lining residues 153-156 and 330/340/344). Zero at the Boltz-2 default prediction; positive = hinge opening, negative = hinge closure. Fully SE(3)-invariant (centroid distances and pairwise distances only).",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T08:00:36Z",
+    "rationale": {
+      "diagnosis": "P0AEX9 is a single 370-residue bilobal protein (lambda2=0.0195, ncut=0.0826) with a 12-heavy-atom ligand inside a partially_open intra-domain pocket (burial=0.70, openness=0.30, SASA=264 A^2, median ray hit 5.29 A). Domain detection collapses to one block (mean PAE 2.29 A, iptm 0.761) yet ANM modes 1-3 are all 'domain_hinge' with high collectivity (0.66/0.70/0.60) and hotspots at residues 1-56, 137-145, 234-239, 348-359 - i.e. a rocker/hinge between the N/C-terminal lobe (1-111 + 260-344) and the central lobe (112-259). Critically, the pocket-lining residues split across exactly these two lobes: 153/154/155/156 on the central lobe and 330/340/344 on the N/C lobe, with close cross-cleft CB-CB contacts 154-340 (6.20 A), 153-344 (6.68 A), 155-340 (7.95 A) - the ligand sits in an inter-lobe gape that is only half-closed. Isotropic global RMSD would dissipate motion into the 152 unstructured (C) residues and into the flexible 345-370 tail, and a tight core-RMSD guard would lock the two lobes shut.",
+      "hypothesis": "The unseen alternative state of this class-II periplasmic-binding-protein-like fold is a hinge closure/opening of the central lobe (112-259) relative to the N/C lobe (1-111, 260-344), which controls the gape of the partially open ligand pocket. I therefore build a bidirectional signed custom CV that averages two SE(3)-invariant geometric observables: (i) the distance between the C-alpha centroids of the two full rigid lobes (couples ~237 + 148 residues, so force is spread over whole domains rather than a local shell), and (ii) the mean cross-cleft CB-CB distance between pocket-lining group 153-156 and group 330/340/344 (directly senses pocket gape). The CV is referenced to Boltz-2's default prediction and starts at 0.0 A, so a harmonic sweep over symmetric beta targets (+/-1.5, +/-3.0 A) explores both a more-closed and a more-open hinge state around the partially_open default.",
+      "expected_effect": "Particles at beta=-1.5/-3.0 should compact the inter-lobe centroid distance by 1.5-3 A (pocket gape shrinking, burial rising toward >0.80, SASA dropping below ~230 A^2), while beta=+1.5/+3.0 should open the cleft by 1.5-3 A (burial ~0.55-0.65, SASA >300 A^2), with displacement concentrated on lobe 1<->lobe 2 rotation rather than on surface loops; PCA of the 20-sample ensemble is expected to be dominated by PC1 (hinge) with secondary-structure fraction preserved near 0.59, geometric pass rate >80%, and no peptide-bond/chirality violations thanks to hybrid native physical potentials and tstop=4 unguided refinement steps."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -3.0,
+      -1.5,
+      1.5,
+      3.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 30,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "inter_lobe_hinge_gape",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 6.641386000410421,
+      "grad_norm": 0.47515207529067993,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 2.86102294921875e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.95,
+      "rmsf_global_mean": 1.282,
+      "rmsf_pocket_fraction": 0.0719,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta",
+        "off_pocket_rmsf_dilution"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 7.511,
+        "lining_rg_by_beta": {
+          "-3": 10.683,
+          "-1.5": 11.258,
+          "1.5": 11.956,
+          "3": 18.336
+        },
+        "ligand_com_disp_by_beta": {
+          "-3": 7.88,
+          "-1.5": 5.983,
+          "1.5": 7.027,
+          "3": 12.464
+        },
+        "openness_by_beta": {
+          "-3": 0.166,
+          "-1.5": 0.2,
+          "1.5": 0.256,
+          "3": 0.347
+        }
+      }
+    }
+  }
+]

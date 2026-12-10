@@ -127,10 +127,17 @@ def load_chain_ca_from_cif(
                 if len(seq) == 0:
                     msg = f"Chain '{chain_name}' in {path} contains no protein CA atoms."
                     raise ValueError(msg)
+                # Guard against mmCIF auth_asym_id vs label_asym_id mismatch (e.g. 3puw chain A vs E)
+                if anchor_seq is not None and len(seq) >= min_chain_len:
+                    ia, ib = align_sequences(anchor_seq, seq)
+                    ident = sum(1 for a, b in zip(ia, ib) if anchor_seq[a] == seq[b]) / max(len(ia), 1)
+                    if ident < 0.50:
+                        break  # fall through to sequence-matched chain selection
                 return ReferenceStructure(name=ref_label, ca_coords=coords, sequence=seq, chain_id=ch.name.strip())
-        avail = [c.name for c in model]
-        msg = f"Chain '{chain_name}' not found in {path} (available: {avail})."
-        raise ValueError(msg)
+        if anchor_seq is None:
+            avail = [c.name for c in model]
+            msg = f"Chain '{chain_name}' not found in {path} (available: {avail})."
+            raise ValueError(msg)
 
     candidates: list[tuple[str, np.ndarray, str]] = []
     for ch in model:

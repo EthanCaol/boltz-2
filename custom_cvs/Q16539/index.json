@@ -1,0 +1,155 @@
+[
+  {
+    "target_id": "Q16539",
+    "round_idx": 1,
+    "cv_name": "interlobe_cleft_gape",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/Q16539/round_01_interlobe_cleft_gape.py",
+    "description": "Mean Cbeta-Cbeta distance (Angstrom) between the N-lobe pocket-shell residues (35,38,51,52,53,71,75,84,86,104,105,106,107,108,109: beta3 K53, alphaC E71, gatekeeper T106, hinge) and the C-lobe pocket-shell residues (154,155,167,168: catalytic segment and DFG motif). Returned as a signed change relative to ref_coords (starts at 0.0), so beta_values are directly in Angstroms of cleft opening/closing. Fully SE(3)-invariant (internal distances only, no alignment needed) and focused on the ligand-lined inter-lobe cleft, ignoring the distal C-terminal helix and surface loops.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:11:07Z",
+    "rationale": {
+      "diagnosis": "Q16539 (p38-alpha MAP kinase, 360 aa) is predicted as a tightly closed, ligand-buried holo-like state: ray-cast burial=0.89, openness=0.11, SASA only 607 A2, ligand sits in an inter-lobe cleft spanning both spectral lobes (ligand_spans_lobes=True, lambda2=0.0151, ncut=0.0644). The 0-5 A pocket shell (35, 38, 51, 52, 53, 71, 75, 84, 86, 104-109, 154, 155, 167, 168) is a textbook kinase architecture: beta3 K53 / alphaC E71 (N-lobe), gatekeeper T106 + hinge 107-109 (N-lobe side), catalytic segment 154-155 and DFG 167-168 (C-lobe). ANM top modes are both 'cavity_breathing' (w=0.35, 0.28, hotspots 329-333) with a third hinge mode (collectivity 0.63, hotspots 354-358, 1-5, 93-100), i.e. the dominant soft coordinate is inter-lobe cleft breathing about the hinge, not domain translocation. Critical CB-CB pairs straddle the cleft (109-167: 6.61 A, 86-106: 6.14 A, 71-75: 6.24 A), confirming the pocket is a compact cross-lobe sandwich that can only remodel by hinging.",
+      "hypothesis": "Because Boltz-2's default is a closed holo-like state, the unseen alternative conformation is most likely a more open (or more tightly collapsed) inter-lobe cleft/DFG-gatekeeper geometry. A global isotropic RMSD CV would waste gradient on the C-terminal helix 322-360 and surface loops and would be absorbed by Kabsch rotation. Instead I define an SE(3)-invariant, alignment-free 'cleft gape' CV: the mean of all pairwise Cbeta-Cbeta distances between the N-lobe pocket-shell residues (35,38,51,52,53,71,75,84,86,104-109) and the C-lobe pocket-shell residues (154,155,167,168). This is a signed change in Angstroms relative to the reference (starts at 0.0), so beta values are on the exact numeric scale of the CV. Its gradient acts only on atoms that line the ATP/DFG pocket, coupling the hinge to the actual pharmacophore microenvironment while leaving secondary structure elsewhere untouched.",
+      "expected_effect": "Round-1 sweep of beta in [-2.5, -1.0, +1.0, +2.5] A should yield: (i) the +2.5 A branch distributing the two shell sets apart with localized Cbeta displacement at 104-109/154-155/167-168 and increased pocket SASA/ray-cast openness above 0.11 with burial dropping below 0.89; (ii) the -2.5 A branch testing a more compact/collapsed gatekeeper-DFG packing and being rejected by native VDW/chiral potentials if sterically impossible; (iii) structured-fraction (H=121, E=49) and core pLDDT preserved >0.85 because guidance is excluded from the final 4 low-noise steps; (iv) PCA on resulting particles localizing PC1 (>55% variance) along the inter-lobe gape coordinate rather than terminal loop noise."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.5,
+      -1.0,
+      1.0,
+      2.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 35,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "interlobe_cleft_gape",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 2.2842200014565606,
+      "grad_norm": 0.6946854591369629,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 9.5367431640625e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.8,
+      "rmsf_global_mean": 0.682,
+      "rmsf_pocket_fraction": 0.1473,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.228,
+        "lining_rg_by_beta": {
+          "-2.5": 7.679,
+          "-1": 8.043,
+          "1": 8.417,
+          "2.5": 8.882
+        },
+        "ligand_com_disp_by_beta": {
+          "-2.5": 0.751,
+          "-1": 0.743,
+          "1": 0.589,
+          "2.5": 0.985
+        },
+        "openness_by_beta": {
+          "-2.5": 0.078,
+          "-1": 0.081,
+          "1": 0.094,
+          "2.5": 0.106
+        }
+      }
+    }
+  },
+  {
+    "target_id": "Q16539",
+    "round_idx": 2,
+    "cv_name": "interlobe_cleft_gape_v2",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/Q16539/round_02_interlobe_cleft_gape_v2.py",
+    "description": "Mean Cbeta-Cbeta distance (Angstrom) across the ligand-lined inter-lobe cleft between the N-lobe pocket-shell (35,38,51,52,53,71,75,84,86,104,105,106,107,108,109) and a now-balanced C-lobe pocket-shell (154,155,167,168,170,173: catalytic segment, DFG motif, gatekeeper-adjacent). Returned as a signed change relative to ref_coords (0.0 at reference), so beta_values are in Angstroms of cleft opening(+)/closing(-). Fully SE(3)-invariant (internal pair distances only); ignores distal C-terminal tail and surface loops to concentrate steering on the functional pocket.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:13:29Z",
+    "rationale": {
+      "diagnosis": "Round 1 confirmed the interlobe cleft-gape CV drives clean monotonic bidirectional pocket breathing (lining_Rg 7.68→8.88 Å, PC1=40.6%, beta monotonicity ρ=1.00, target achievement 0.75–0.98). Two defects: (1) physical quality collapses on the open side — pass_rate=0.40 and clash/break spike at β=+2.5, indicating the strong harmonic opening over-strains the cleft during low-noise steps; (2) off-pocket RMSF dilution — global RMSF 0.68 Å is dominated by the distal C-terminal tail 354–360 (4.57 Å, 19 Å from ligand) rather than the pocket, and PC1–ANM overlap is only 0.48.",
+      "hypothesis": "The +2.5 opening exceeds the physically accessible cleft expansion, forcing inter-shell strain/clashes at late diffusion steps. Capping the open target at +2.0, expanding the C-lobe shell (adding pocket-adjacent 170,173) to better define the gape, leaving more unguided refinement (tstop=8) to relax stereochemistry, and tightening grad clipping should preserve the cavity-breathing pathway while restoring high structural quality and concentrating displacement on the pocket cleft rather than the flexible tail.",
+      "expected_effect": "pass_rate ≥0.9 at all targets (vs 0.40 at the previous open extreme), clash_rate <0.05, break_rate <0.10; open state β=+2.0 reaching lining_Rg ≈ 8.7–8.9 Å with pass>0.8; closed state β=-2.0 at lining_Rg ≈ 7.7 Å; PC1 monotonicity ρ≥0.9 with higher PC1–ANM overlap as motion localizes to the inter-lobe cleft."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.0,
+      -1.0,
+      1.0,
+      2.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 30,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 8
+    },
+    "validation_report": {
+      "name": "interlobe_cleft_gape_v2",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.0170399988710415,
+      "grad_norm": 0.6076455116271973,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.609,
+      "rmsf_pocket_fraction": 0.1268,
+      "pc1_beta_spearman": 0.4,
+      "diagnostic_flags": [
+        "non_monotonic_pca_progression",
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.228,
+        "lining_rg_by_beta": {
+          "-2": 8.119,
+          "-1": 8.207,
+          "1": 8.329,
+          "2": 8.436
+        },
+        "ligand_com_disp_by_beta": {
+          "-2": 0.564,
+          "-1": 0.489,
+          "1": 0.714,
+          "2": 1.006
+        },
+        "openness_by_beta": {
+          "-2": 0.094,
+          "-1": 0.084,
+          "1": 0.119,
+          "2": 0.134
+        }
+      }
+    }
+  }
+]

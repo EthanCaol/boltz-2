@@ -11,6 +11,20 @@ from typing import Any, Literal, Optional
 from engine.config import CVSpec, PotentialFormSpec, ScheduleSpec, SteeringConfig
 
 
+def _parse_bool(val: Any, default: bool = False) -> bool:
+    if val is None:
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, str):
+        s = val.strip().lower()
+        if s in ("true", "1", "yes"):
+            return True
+        if s in ("false", "0", "no", ""):
+            return False
+    return bool(val)
+
+
 @dataclass
 class Rationale:
     """Mandatory structured reasoning recorded before every sampling action."""
@@ -144,8 +158,8 @@ class SamplingAction:
             beta_values=beta_values,
             particles_per_beta=d.get("particles_per_beta"),
             relay_ref_cif=d.get("relay_ref_cif"),
-            stop=bool(d.get("stop", False)),
-            stop_reason=str(d.get("stop_reason", "")),
+            stop=_parse_bool(d.get("stop", False), default=False),
+            stop_reason=str(d.get("stop_reason") or ""),
         )
 
     @classmethod

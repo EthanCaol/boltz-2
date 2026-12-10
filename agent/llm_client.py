@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Any, Optional
 from urllib.parse import urlparse
@@ -113,23 +114,42 @@ class OpenAICompatibleLLMClient:
         if self.config.reasoning_effort:
             payload["reasoning_effort"] = self.config.reasoning_effort
 
-        resp = self.session.post(
-            endpoint,
-            headers=headers,
-            json=payload,
-            timeout=float(self.config.timeout_sec),
-        )
-        if resp.status_code >= 400:
-            # Fallback: retry once without `reasoning_effort` if backend rejects that parameter
-            if "reasoning_effort" in payload and resp.status_code == 400:
-                payload.pop("reasoning_effort", None)
+        # Transport-level retry with exponential backoff for transient 429/5xx gateway errors
+        retry_delays = (4.0, 10.0, 20.0)
+        resp = None
+        last_exc: Optional[Exception] = None
+        for http_try in range(len(retry_delays) + 1):
+            try:
+                cur_payload = dict(payload)
+                # On repeated 502/timeout, step down reasoning_effort to relieve upstream gateway load
+                if http_try >= 2 and cur_payload.get("reasoning_effort") == "high":
+                    cur_payload["reasoning_effort"] = "low"
                 resp = self.session.post(
                     endpoint,
                     headers=headers,
-                    json=payload,
+                    json=cur_payload,
                     timeout=float(self.config.timeout_sec),
                 )
-        resp.raise_for_status()
+                if resp.status_code == 400 and "reasoning_effort" in cur_payload:
+                    cur_payload.pop("reasoning_effort", None)
+                    resp = self.session.post(
+                        endpoint,
+                        headers=headers,
+                        json=cur_payload,
+                        timeout=float(self.config.timeout_sec),
+                    )
+                if resp.status_code in (429, 500, 502, 503, 504) and http_try < len(retry_delays):
+                    time.sleep(retry_delays[http_try])
+                    continue
+                resp.raise_for_status()
+                break
+            except requests.RequestException as exc:
+                last_exc = exc
+                if http_try < len(retry_delays):
+                    time.sleep(retry_delays[http_try])
+                    continue
+                raise
+        assert resp is not None
         data = resp.json()
 
         choice = data["choices"][0]
