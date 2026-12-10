@@ -204,16 +204,27 @@ class EnsembleDiagnosticReport:
 
         if self.target_achievement:
             lines.append("")
-            lines.append("### Target Achievement per Beta")
-            lines.append("| Target β | Actual Mean ± Std | Achievement Ratio | Mean PC1 |")
-            lines.append("| :---: | :---: | :---: | :---: |")
+            lines.append("### Target Achievement & Quality per Beta")
+            lines.append("| Target β | Actual Mean ± Std | Achievement | Mean PC1 | Pass | pLDDT | ipTM | Openness |")
+            lines.append("| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |")
             pc1_by_b = self.pca_summary.get("by_beta", {})
+            health_by_b = self.physical_health.get("by_beta", {})
+            open_by_b = self.pocket_evolution.get("openness_by_beta", {})
             for b_key, info in self.target_achievement.items():
                 pc1_val = pc1_by_b.get(b_key, {}).get("pc1_mean")
                 pc1_s = f"{pc1_val:.2f}" if pc1_val is not None else "N/A"
+                pr_val = health_by_b.get(b_key, {}).get("pass_rate")
+                pr_s = f"{pr_val:.2f}" if pr_val is not None else "N/A"
+                c_info = self.confidence_evolution.get(b_key, {})
+                pl_val = c_info.get("complex_plddt")
+                pl_s = f"{pl_val:.3f}" if pl_val is not None else "N/A"
+                ip_val = c_info.get("ligand_iptm") if "ligand_iptm" in c_info else c_info.get("iptm")
+                ip_s = f"{ip_val:.3f}" if ip_val is not None else "N/A"
+                op_val = open_by_b.get(b_key)
+                op_s = f"{op_val:.2f}" if op_val is not None else "N/A"
                 lines.append(
                     f"| `{b_key}` | `{info['mean']:.2f} ± {info['std']:.2f}` | "
-                    f"`{info['achievement_ratio']:.2f}` | `{pc1_s}` |"
+                    f"`{info['achievement_ratio']:.2f}` | `{pc1_s}` | `{pr_s}` | `{pl_s}` | `{ip_s}` | `{op_s}` |"
                 )
 
         if self.pocket_evolution:

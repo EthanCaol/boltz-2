@@ -243,6 +243,7 @@ def get_action_json_schema() -> dict[str, Any]:
                     "use_fk_resampling": {"type": "boolean"},
                     "fk_lambda": {"type": "number", "minimum": 0.0, "maximum": 50.0},
                     "fk_ll_weight": {"type": "number", "minimum": 0.0, "maximum": 1.0},
+                    "fk_log_g_clip": {"type": ["number", "null"], "minimum": 0.5, "maximum": 20.0},
                     "ess_threshold": {"type": "number", "minimum": 0.0, "maximum": 1.0},
                     "micro_batch_size": {"type": "integer", "minimum": 1, "maximum": 16},
                 },

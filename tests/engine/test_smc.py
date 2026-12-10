@@ -108,3 +108,16 @@ def test_nonfinite_log_w_guard():
     assert torch.isfinite(W).all()
     assert abs(W.sum().item() - 1.0) < 1e-5
     assert math.isfinite(compute_ess(log_w).item())
+
+
+def test_fk_log_g_clip_prevents_single_step_collapse():
+    energies = torch.tensor([0.0, 2.0, 4.0, 50.0, 100.0])
+    r_unclipped = FeynmanKacResampler(num_particles=5, fk_lambda=1.0, fk_log_g_clip=None)
+    r_clipped = FeynmanKacResampler(num_particles=5, fk_lambda=1.0, fk_log_g_clip=2.0)
+
+    out_u = r_unclipped.step(0, energies)
+    out_c = r_clipped.step(0, energies)
+    # Clipping preserves particle preference (particle 0 highest) while avoiding instant ESS=1.0 collapse
+    assert int(torch.argmax(out_c.normalized_weights).item()) == 0
+    assert out_c.ess > out_u.ess
+    assert out_c.ess > 1.5

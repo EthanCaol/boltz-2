@@ -38,7 +38,8 @@ boltz-2/
   - **集体 ANM 过滤**：自动降权末端/单点尖峰伪模态（`collectivity < 0.05`），使真正的集体空腔呼吸与结构域铰链模态上浮，并注入 `ctx.anm_modes` 与 `ctx.geometric_lobes`；
   - 配体周围 `0–5 / 5–10 / 10–15 Å` 多圈层画像（含精确内壁残基号）、Fibonacci 球面射线投射（`ray_cast`）、纯 NumPy Shrake-Rupley SASA 与临界 `6–9 Å` `Cβ-Cβ` 对。
 - **系综诊断**（`perception/ensemble.py`、`perception/report.py`）：
-  - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS 与口袋演化。
+  - 逐残基 Cα RMSF 热点与口袋占比、距离矩阵 PCA 与 $\beta$-PC1 单调性（Spearman）、PC1-ANM 重合度、目标达成率、物理体检（断链/肽键/clash/pLDDT 降幅）、SMC ESS、口袋演化，以及**逐 $\beta$ 细粒度诊断表**（每个 $\beta$ 对应的通过率、`complex_plddt`、`ligand_iptm`/`iptm` 与射线投射口袋开放度 `openness_by_beta`），方便 LLM 在次轮精准聚焦高质量构象分支。
+- **温和 SMC 权重截断**（`engine/smc.py`、`engine/config.py`）：新增 `fk_log_g_clip`（默认 `2.5`）对去中心化 `log_G` 增量做对称截断，消除高噪声早期步能量尖峰引起的 `min_ess≈1.0` 单分支克隆退化，同时严格保持粒子排序。
 
 ### 3. 安全沙盒与 LLM 闭环编排（`actions/` + `knowledge/` + `agent/`）
 - **四重自定义 CV 沙盒**（`actions/sandbox.py` + `engine/cv.py`）：
@@ -60,7 +61,7 @@ boltz-2/
 
 ## 阶段性实测结果（RTX 4070 Ti SUPER 16 GB，完全零泄漏推理）
 
-- **自动化测试**：`35/35` 项单元测试全部通过（CPU 3.7s）。
+- **自动化测试**：`36/36` 项单元测试全部通过（CPU 3.5s）。
 - **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
   - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
 - **双叶裂隙体系 — P19491（263 aa GluR2 LBD，`1MY1_C` vs `1FTL_A/DNQ`）**：
@@ -115,9 +116,8 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **SMC 早期高噪声步温和截断 + 逐 β 细粒度诊断**：解决高噪声步 `log_G` 尖峰导致的 `min_ess≈1.0` 粒子退化，并将逐 β 物理通过率、pLDDT/ipTM 及射线投射口袋开放度喂回 LLM，支持次轮自动聚焦最优分支。
-2. **纯 Apo（无配体）隐秘空腔感知器**：在 `perception/pocket.py` 中补充无配体条件下的几何空腔/半包埋裂隙检测，使 Agent 仅凭纯蛋白序列也能发现并打开隐秘口袋。
-3. **多体系隐秘口袋批量基准与 Affinity 闭环验收**：扩展至 `P0AEX9`（MBP）、`P69441`（腺苷酸激酶）、`Q16539`（p38 MAPK）等多元体系，形成系统化多蛋白对比榜单，并完成 `score_affinity()` 串行显存切换的端到端 GPU 验收。
+1. **纯 Apo（无配体）隐秘空腔感知器**：在 `perception/pocket.py` 中补充无配体条件下的几何空腔/半包埋裂隙检测，使 Agent 仅凭纯蛋白序列也能发现并打开隐秘口袋。
+2. **多体系隐秘口袋批量基准与 Affinity 闭环验收**：扩展至 `P0AEX9`（MBP）、`P69441`（腺苷酸激酶）、`Q16539`（p38 MAPK）等多元体系，形成系统化多蛋白对比榜单，并完成 `score_affinity()` 串行显存切换的端到端 GPU 验收。
 
 ---
 

@@ -128,6 +128,7 @@ class FeynmanKacResampler:
 
     num_particles: int
     fk_lambda: float = 1.0
+    fk_log_g_clip: Optional[float] = None
     ess_threshold: float = 1.0 / 3.0
     strategy: Literal["systematic", "stratified", "multinomial"] = "systematic"
     device: torch.device = field(default_factory=lambda: torch.device("cpu"))
@@ -180,6 +181,15 @@ class FeynmanKacResampler:
             log_G = -self.fk_lambda * energy_f
         else:
             log_G = self.fk_lambda * (self.prev_energy - energy_f)
+
+        if self.fk_log_g_clip is not None and self.fk_log_g_clip > 0.0:
+            # Temper centered log_G increments to prevent noisy early-step spikes
+            # from collapsing ESS -> 1.0 while strictly preserving particle ranking.
+            log_G = torch.clamp(
+                log_G - log_G.mean(),
+                min=-float(self.fk_log_g_clip),
+                max=float(self.fk_log_g_clip),
+            )
 
         if ll_difference is None:
             ll_diff_f = torch.zeros_like(energy_f)

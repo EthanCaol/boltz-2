@@ -253,6 +253,7 @@ class GuidedAtomDiffusionSampler:
         resampler = FeynmanKacResampler(
             num_particles=P,
             fk_lambda=float(cfg.fk_lambda),
+            fk_log_g_clip=cfg.fk_log_g_clip,
             ess_threshold=float(cfg.ess_threshold),
             strategy=cfg.resample_strategy,
             device=device,

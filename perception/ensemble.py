@@ -13,6 +13,7 @@ from engine.config import SamplingResult
 from engine.context import ProteinContext
 from engine.filtering import FilterConfig, evaluate_physical_filters
 from perception.anm import ANMAnalysisResult
+from perception.pocket import ray_cast_pocket
 from perception.report import EnsembleDiagnosticReport
 
 
@@ -193,6 +194,7 @@ def diagnose_ensemble(
     total_resamples = 0
     target_achievement: dict[str, Any] = {}
     conf_evolution: dict[str, Any] = {}
+    per_beta_health: dict[str, dict[str, float]] = {}
 
     for beta_f, res in grouped.items():
         coords_np = res.coords.detach().cpu().numpy().astype(np.float32)  # [P, M, 3]
@@ -210,7 +212,14 @@ def diagnose_ensemble(
                 ref_plddt=ref_plddt,
                 config=filter_config,
             )
-        all_per_sample_filters.extend(f_rep.get("per_sample", []))
+        per_s = f_rep.get("per_sample", [])
+        all_per_sample_filters.extend(per_s)
+        if per_s:
+            n_b = len(per_s)
+            per_beta_health[f"{beta_f:g}"] = {
+                "pass_rate": round(sum(1 for x in per_s if x.get("passed", False)) / n_b, 3),
+                "clash_rate": round(sum(1 for x in per_s if x.get("num_clashes", 0) > 0) / n_b, 3),
+            }
 
         # SMC traces
         if "ess_trace" in res.traces and len(res.traces["ess_trace"]) > 0:
@@ -322,6 +331,7 @@ def diagnose_ensemble(
         "break_rate": round(float(break_rate), 4),
         "plddt_drop_rate": round(float(plddt_drop_rate), 4),
         "total_clashes": int(sum(x.get("num_clashes", 0) for x in all_per_sample_filters)),
+        "by_beta": per_beta_health,
     }
 
     smc_health = {
@@ -339,14 +349,21 @@ def diagnose_ensemble(
 
         rg_by_beta: dict[str, float] = {}
         lig_disp_by_beta: dict[str, float] = {}
+        openness_by_beta: dict[str, float] = {}
+        prot_mask_np = ctx.protein_atom_mask.detach().cpu().numpy().astype(bool)
+        prot_atom_res_ids_np = ctx.atom_res_id.detach().cpu().numpy()[prot_mask_np]
         for beta_f, res in grouped.items():
             c_np = res.coords.detach().cpu().numpy()
             rgs = []
             lig_disps = []
+            openness_vals = []
             for p_i in range(c_np.shape[0]):
                 l_xyz = c_np[p_i, l_idx]
                 ctr = c_np[p_i, lig_idx_np].mean(axis=0) if len(lig_idx_np) > 0 else l_xyz.mean(axis=0)
                 rgs.append(float(np.sqrt(np.mean(np.sum((l_xyz - ctr[None, :]) ** 2, axis=-1)))))
+                if np.any(prot_mask_np):
+                    rc = ray_cast_pocket(ctr, c_np[p_i, prot_mask_np], prot_atom_res_ids_np, n_rays=64)
+                    openness_vals.append(float(rc["openness_score"]))
                 if len(lig_idx_np) > 0:
                     # Align protein on SS atoms, measure ligand COM displacement
                     al_all = _kabsch_align_to_ref(c_np[p_i], ref_all, ctx.ss_atom_mask.detach().cpu().numpy().astype(bool))
@@ -354,11 +371,15 @@ def diagnose_ensemble(
             rg_by_beta[f"{beta_f:g}"] = round(float(np.mean(rgs)), 3)
             if lig_disps:
                 lig_disp_by_beta[f"{beta_f:g}"] = round(float(np.mean(lig_disps)), 3)
+            if openness_vals:
+                openness_by_beta[f"{beta_f:g}"] = round(float(np.mean(openness_vals)), 3)
 
         pocket_evolution["ref_lining_rg"] = round(ref_rg, 3)
         pocket_evolution["lining_rg_by_beta"] = rg_by_beta
         if lig_disp_by_beta:
             pocket_evolution["ligand_com_disp_by_beta"] = lig_disp_by_beta
+        if openness_by_beta:
+            pocket_evolution["openness_by_beta"] = openness_by_beta
 
     # Rule-triggering diagnostic flags (consumed by knowledge/playbook.py)
     flags: list[str] = []
