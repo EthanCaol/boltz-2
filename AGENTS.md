@@ -10,11 +10,11 @@
 
 ## 开发环境与运行方式
 
-- **操作系统与目录**：WSL `Ubuntu-26.04`，项目路径 `/home/ethan/boltz2`
+- **操作系统与目录**：WSL `Ubuntu-26.04`，项目路径 `/home/ethan/boltz-2`
 - **GPU**：NVIDIA GeForce RTX 4070 Ti SUPER（16 GB VRAM）
-- **Python 虚拟环境**：`/home/ethan/boltz2/.venv`（Python 3.12，`boltz 2.2.1` editable 安装，`torch 2.15.0+cu132`）
+- **Python 虚拟环境**：`/home/ethan/boltz-2/.venv`（Python 3.12，`boltz 2.2.1` editable 安装，`torch 2.15.0+cu132`）
   ```bash
-  source /home/ethan/boltz2/.venv/bin/activate
+  source /home/ethan/boltz-2/.venv/bin/activate
   ```
 - **模型权重与词典缓存**：默认位于 `/home/ethan/.boltz`（已预下载 `boltz2_conf.ckpt`、`boltz2_aff.ckpt`、`mols.tar` 及解压后的 `mols/`；请勿误删该目录中保留的旧缓存文件）
 - **网络与代理（上海环境）**：
@@ -34,6 +34,11 @@
 - 扩散条件编码模块：`src/boltz/model/modules/diffusion_conditioning.py`
 - Boltz-2 模型主封装：`src/boltz/model/models/boltz2.py`
 - CLI 推理入口与参数定义：`src/boltz/main.py`
+
+## 本地参考仓库
+
+- `drorlab/conformix`：`/home/ethan/conformix`（ConforMix 原版实现，参考 TDS/SMC 引导采样与过滤逻辑）
+- `aqlaboratory/confornets`：`/home/ethan/confornets`（基于潜在表示的构象控制参考实现）
 
 ## 架构与开发约束
 

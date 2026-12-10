@@ -120,7 +120,7 @@ def custom_cv(coords: Tensor, ref_coords: Tensor, ctx: ProteinContext) -> Tensor
 为避免业务代码与上游 `src/boltz/` 源码混杂，后续扩展按以下目录解耦组织：
 
 ```text
-boltz2/
+boltz-2/
 ├── src/boltz/               # 官方 Boltz-2 源码（保持最小侵入）
 ├── engine/                  # Boltz-2 采样引擎封装、原生 steering 扩展与自定义势函数注册
 ├── perception/              # [Input]  结构解剖（PAE/pLDDT/Affinity/DSSP/ANM/口袋几何）与系综诊断（RMSF/PCA/过滤）
