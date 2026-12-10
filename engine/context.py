@@ -319,6 +319,14 @@ class ProteinContext:
     atom_names: list[str] = field(default_factory=list)
     chain_names: list[str] = field(default_factory=list)
     ref_matched_mask: Optional[Tensor] = None  # Bool[M]
+    # Perception-enriched dynamic cues (populated by perception/ for custom_cv)
+    pae_blocks: Optional[list[dict[str, Any]]] = None
+    anm_modes: Optional[Tensor] = None  # Float[K, N_prot, 3]
+
+    @property
+    def ss_mask(self) -> Tensor:
+        """Alias for ``ss_atom_mask`` matching AGENT_DESIGN.md custom_cv conventions."""
+        return self.ss_atom_mask
 
     @property
     def num_atoms(self) -> int:
@@ -361,6 +369,8 @@ class ProteinContext:
             atom_names=list(self.atom_names),
             chain_names=list(self.chain_names),
             ref_matched_mask=_mv(self.ref_matched_mask),
+            pae_blocks=self.pae_blocks,
+            anm_modes=_mv(self.anm_modes),
         )
 
     def residue_atom_mask(
