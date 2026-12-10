@@ -6,7 +6,7 @@
 
 本仓库基于官方 **Boltz-2**（`upstream: https://github.com/jwohlwend/boltz.git`）派生，目标是构建**面向单蛋白的自适应构象采样 Agent 系统**（重点面向隐秘口袋与蛋白质多构象探索），核心设计围绕 **Input（结构与系综感知诊断）**、**Output（标准化动作与可微势函数接口）** 和 **Context（领域知识与动态经验库）** 三部分展开。
 
-详细设计方案见根目录的 `AGENT_DESIGN.md`。
+详细设计方案见根目录的 `AGENT_DESIGN.md`；Boltz-2 集成 ConforMix 采样组件实现方案见 `CONFORMIX_INTEGRATION_PLAN.md`。
 
 ## 开发环境与运行方式
 
