@@ -67,6 +67,7 @@ class TrunkCache:
     processed_dir: Optional[Path] = None
     processed: Optional[BoltzProcessedInput] = None
     ref_plddt: Optional[Tensor] = None
+    method: str = "x-ray diffraction"
 
     def to(self, device: torch.device) -> TrunkCache:
         return TrunkCache(
@@ -82,6 +83,7 @@ class TrunkCache:
             processed_dir=self.processed_dir,
             processed=self.processed,
             ref_plddt=self.ref_plddt.to(device) if self.ref_plddt is not None else None,
+            method=self.method,
         )
 
 
@@ -448,6 +450,78 @@ class Boltz2GuidedRunner:
             )
 
         return cache, ctx, ref_result
+
+    def rebuild_trunk_for_method(
+        self,
+        cache: TrunkCache,
+        method: str,
+        recycling_steps: Optional[int] = None,
+        offload_trunk_to_cpu: bool = True,
+    ) -> TrunkCache:
+        """Recompute ``TrunkCache`` under a different Boltz-2 experimental method conditioning prior."""
+        method_key = method.strip().lower()
+        if method_key not in const.method_types_ids:
+            msg = (
+                f"Unsupported Boltz-2 method '{method}'. "
+                f"Supported: {sorted(const.method_types_ids.keys())}"
+            )
+            raise ValueError(msg)
+        if cache.method.strip().lower() == method_key:
+            return cache
+
+        model = self.load_model()
+        rec_steps = self.recycling_steps if recycling_steps is None else int(recycling_steps)
+        if offload_trunk_to_cpu:
+            self._set_stage_residency("trunk")
+        else:
+            model.to(self.device)
+
+        method_id = int(const.method_types_ids[method_key])
+        new_feats = dict(cache.feats)
+        mf = cache.feats["method_feature"]
+        new_mf = torch.zeros_like(mf)
+        if "token_pad_mask" in cache.feats:
+            pad_mask = cache.feats["token_pad_mask"] > 0.5
+            new_mf[pad_mask] = method_id
+        else:
+            new_mf.fill_(method_id)
+        new_feats["method_feature"] = new_mf
+        feats_gpu = _move_to_device(new_feats, self.device)
+
+        use_bf16 = self.device.type == "cuda"
+        with (
+            torch.no_grad(),
+            torch.autocast(
+                device_type=self.device.type,
+                dtype=torch.bfloat16,
+                enabled=use_bf16,
+            ),
+        ):
+            trunk_out = model.compute_trunk_and_conditioning(
+                feats=feats_gpu,
+                recycling_steps=rec_steps,
+            )
+
+        new_cache = TrunkCache(
+            target_id=cache.target_id,
+            s_inputs=trunk_out["s_inputs"].detach().float(),
+            s=trunk_out["s"].detach().float(),
+            z=trunk_out["z"].detach(),
+            pdistogram=trunk_out["pdistogram"].detach(),
+            diffusion_conditioning=_move_to_device(
+                trunk_out["diffusion_conditioning"], self.device
+            ),
+            feats=feats_gpu,
+            record=cache.record,
+            structure=cache.structure,
+            processed_dir=cache.processed_dir,
+            processed=cache.processed,
+            ref_plddt=cache.ref_plddt,
+            method=method_key,
+        )
+        if offload_trunk_to_cpu:
+            self._set_stage_residency("diffusion")
+        return new_cache
 
     def score_confidence(
         self,

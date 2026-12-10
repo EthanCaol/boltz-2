@@ -38,6 +38,8 @@ class AgentLoopConfig:
     affinity_diffusion_samples: int = 3
     save_cifs: bool = True
     custom_cv_root: str = "custom_cvs"
+    case_base_path: Optional[str] = "custom_cvs/case_base.json"
+    auto_distill_cases: bool = True
     encourage_custom_cv: bool = True
     allow_stop_on_round_1: bool = False
     seed: int = 42

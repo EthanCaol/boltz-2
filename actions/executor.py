@@ -143,6 +143,35 @@ class ActionExecutor:
         self.compute_confidence = bool(compute_confidence)
         self.save_cifs = bool(save_cifs)
         self.filter_config = filter_config
+        self._trunk_cache_by_method: dict[tuple[str, str], TrunkCache] = {}
+
+    def _resolve_cache_for_method(
+        self,
+        cache: TrunkCache,
+        method: Optional[str],
+        offload_trunk_to_cpu: bool,
+    ) -> TrunkCache:
+        base_method = getattr(cache, "method", "x-ray diffraction").strip().lower()
+        self._trunk_cache_by_method.setdefault((cache.target_id, base_method), cache)
+        if not method:
+            return cache
+        req_method = method.strip().lower()
+        key = (cache.target_id, req_method)
+        if key in self._trunk_cache_by_method:
+            return self._trunk_cache_by_method[key]
+        if hasattr(self.runner, "rebuild_trunk_for_method"):
+            print(
+                f"[executor] Switching Boltz-2 method conditioning: '{base_method}' -> '{req_method}'",
+                flush=True,
+            )
+            rebuilt = self.runner.rebuild_trunk_for_method(
+                cache=cache,
+                method=req_method,
+                offload_trunk_to_cpu=offload_trunk_to_cpu,
+            )
+            self._trunk_cache_by_method[key] = rebuilt
+            return rebuilt
+        return cache
 
     def execute(
         self,
@@ -169,6 +198,11 @@ class ActionExecutor:
             )
 
         plan = compile_action(action, ctx=ctx)
+        active_cache = self._resolve_cache_for_method(
+            cache=cache,
+            method=action.native_knobs.method,
+            offload_trunk_to_cpu=plan.steering_config.offload_trunk_to_cpu,
+        )
         results_by_beta: dict[float, SamplingResult] = {}
 
         if plan.beta_values and plan.potential is not None and len(plan.potential.terms) >= 1:
@@ -201,7 +235,7 @@ class ActionExecutor:
                     seed=(plan.steering_config.seed + idx if plan.steering_config.seed is not None else None),
                 )
                 res = self.runner.sample_with_cv(
-                    cache=cache,
+                    cache=active_cache,
                     ctx=plan.ctx_for_run,
                     potential=pot_b,
                     config=step_cfg,
@@ -214,20 +248,20 @@ class ActionExecutor:
             if self.compute_confidence:
                 for beta_f, res in results_by_beta.items():
                     res.confidence = self.runner.score_confidence(
-                        cache, res.coords, offload_after=False
+                        active_cache, res.coords, offload_after=False
                     )
                     res.filter_report = evaluate_physical_filters(
                         coords=res.coords,
                         ctx=plan.ctx_for_run,
                         plddt=res.confidence.get("plddt"),
-                        ref_plddt=cache.ref_plddt,
+                        ref_plddt=active_cache.ref_plddt,
                         config=self.filter_config,
                     )
                 if plan.steering_config.offload_trunk_to_cpu:
                     self.runner._set_stage_residency("diffusion")  # noqa: SLF001
         else:
             res = self.runner.sample_with_cv(
-                cache=cache,
+                cache=active_cache,
                 ctx=plan.ctx_for_run,
                 potential=plan.potential,
                 config=plan.steering_config,
@@ -252,7 +286,7 @@ class ActionExecutor:
             betas_list.extend([beta_f] * c_np.shape[0])
             if self.save_cifs:
                 tag = f"beta_{beta_f:.2f}".replace(".", "p")
-                self.runner.save_results(res, cache, out_dir=round_dir, tag=tag)
+                self.runner.save_results(res, active_cache, out_dir=round_dir, tag=tag)
 
         all_coords = np.concatenate(coords_list, axis=0)
         npz_path = round_dir / "ensemble_coords.npz"
@@ -271,6 +305,7 @@ class ActionExecutor:
 
         summary_payload = {
             "round_idx": round_idx,
+            "native_method": getattr(active_cache, "method", "x-ray diffraction"),
             "coords_npz": str(npz_path),
             "custom_cv_report": plan.custom_cv_report,
             "per_beta": {str(b): r.summary_dict() for b, r in results_by_beta.items()},

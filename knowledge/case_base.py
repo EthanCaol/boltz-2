@@ -9,7 +9,8 @@ from typing import Any, Optional
 
 import numpy as np
 
-from perception.report import StaticAnatomyReport
+from actions.schema import SamplingAction
+from perception.report import EnsembleDiagnosticReport, StaticAnatomyReport
 
 
 @dataclass
@@ -204,8 +205,12 @@ class CaseBase:
         q_norm = float(np.linalg.norm(q_vec)) + 1e-12
 
         scored: list[tuple[CaseEntry, float]] = []
+        excl_base = exclude_target_id.split("_")[0] if exclude_target_id else None
         for entry in self.cases:
-            if exclude_target_id and exclude_target_id in entry.case_id:
+            if exclude_target_id and (
+                exclude_target_id in entry.case_id
+                or (excl_base and len(excl_base) >= 4 and excl_base in entry.case_id)
+            ):
                 continue
             c_vec = entry.fingerprint.to_vector()
             sim = float(np.dot(q_vec, c_vec) / (q_norm * (float(np.linalg.norm(c_vec)) + 1e-12)))
@@ -227,7 +232,9 @@ class CaseBase:
         return "\n".join(lines)
 
     def save(self, path: str | Path) -> None:
-        Path(path).write_text(
+        out = Path(path)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
             json.dumps([c.to_dict() for c in self.cases], indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
@@ -237,3 +244,112 @@ class CaseBase:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
         entries = [CaseEntry.from_dict(item) for item in data]
         return cls(cases=entries, include_seeds=False)
+
+    @classmethod
+    def load_or_create(cls, path: str | Path, include_seeds: bool = True) -> CaseBase:
+        """Load an existing CaseBase JSON or initialize with curated seeds (merging without duplicates)."""
+        p = Path(path)
+        cb = cls(include_seeds=include_seeds)
+        if p.exists():
+            try:
+                loaded = cls.load(p)
+                for entry in loaded.cases:
+                    cb.add_case(entry)
+            except Exception:
+                pass
+        return cb
+
+
+def distill_case_from_round(
+    anatomy: StaticAnatomyReport,
+    action: SamplingAction,
+    ensemble: EnsembleDiagnosticReport,
+    min_pass_rate: float = 0.85,
+    min_rmsf_global: float = 0.25,
+    min_pc1_spearman: float = 0.75,
+) -> Optional[CaseEntry]:
+    """Promote a high-quality, zero-leakage completed sampling round into a reusable ``CaseEntry``.
+
+    Uses strictly inference-time diagnostics (no experimental Apo/Holo ground truth).
+    """
+    if action.stop:
+        return None
+    pass_rate = float(ensemble.physical_health.get("pass_rate") or 0.0)
+    if pass_rate < min_pass_rate:
+        return None
+    if float(ensemble.rmsf_global_mean) < min_rmsf_global:
+        return None
+    pc1_rho = ensemble.pca_summary.get("pc1_beta_spearman")
+    if pc1_rho is not None and float(pc1_rho) < min_pc1_spearman:
+        return None
+    fatal_flags = {
+        "low_physical_pass_rate",
+        "high_clash_rate",
+        "plddt_collapse",
+        "under_achieved_beta",
+    }
+    if any(f in fatal_flags for f in ensemble.diagnostic_flags):
+        return None
+
+    fp = CaseFingerprint.from_anatomy(anatomy)
+    cv_kind = "custom_cv" if action.custom_cv is not None else "rmsd"
+    cv_summary = (
+        action.custom_cv.description[:180]
+        if action.custom_cv is not None and action.custom_cv.description
+        else (
+            f"custom_cv({action.custom_cv.name})"
+            if action.custom_cv is not None
+            else ",".join(c.cv_type for c in action.cvs)
+        )
+    )
+    strategy: dict[str, Any] = {
+        "mode": action.steering.mode,
+        "cv_kind": cv_kind,
+        "cv_design_pattern": cv_summary,
+        "alpha": action.steering.alpha,
+        "gamma_mode": action.steering.gamma_mode,
+        "tstart": action.steering.tstart,
+        "tstop": action.steering.tstop,
+        "fk_lambda": action.steering.fk_lambda,
+        "fk_ll_weight": action.steering.fk_ll_weight,
+        "fk_log_g_clip": action.steering.fk_log_g_clip,
+        "native_method": action.native_knobs.method,
+        "beta_values": action.beta_values,
+    }
+    pc1_var = (
+        ensemble.pca_summary.get("explained_variance_pct", [None])[0]
+        if ensemble.pca_summary.get("explained_variance_pct")
+        else None
+    )
+    outcome = (
+        f"pass_rate={pass_rate:.2f}, global_RMSF={ensemble.rmsf_global_mean:.2f} A"
+        + (
+            f", pocket_RMSF_share={ensemble.rmsf_pocket_fraction:.2f}"
+            if ensemble.rmsf_pocket_fraction is not None
+            else ""
+        )
+        + (f", PC1={pc1_var:.1f}%" if pc1_var is not None else "")
+        + (f" (Spearman={pc1_rho:.2f})" if pc1_rho is not None else "")
+        + "."
+    )
+    lessons: list[str] = []
+    if action.rationale.hypothesis:
+        lessons.append(action.rationale.hypothesis.strip()[:220])
+    if action.steering.fk_log_g_clip is not None and "smc_particle_degeneracy" not in ensemble.diagnostic_flags:
+        lessons.append(
+            f"Tempered SMC (fk_log_g_clip={action.steering.fk_log_g_clip}, fk_ll_weight={action.steering.fk_ll_weight}) avoided particle collapse."
+        )
+    if anatomy.geometric_lobes.get("is_bilobal"):
+        lessons.append(
+            "Bilobal architecture responded cleanly to directional inter-lobe steering without a global H/E RMSD lock."
+        )
+
+    case_id = f"{anatomy.target_id}_{cv_kind}"
+    return CaseEntry(
+        case_id=case_id,
+        protein_name=f"{anatomy.target_id} ({anatomy.num_protein_residues} aa, {fp.dominant_motion_class})",
+        fingerprint=fp,
+        effective_strategy=strategy,
+        outcome_summary=outcome,
+        key_lessons=lessons[:3],
+    )

@@ -24,6 +24,7 @@ from engine.config import SamplingResult
 from engine.context import ProteinContext
 from engine.runner import Boltz2GuidedRunner, TrunkCache
 from knowledge.assembler import ContextAssembler
+from knowledge.case_base import CaseBase, distill_case_from_round
 from knowledge.memory import WorkingMemory
 from perception.anatomy import analyze_static_anatomy
 from perception.anm import ANMAnalysisResult
@@ -126,7 +127,13 @@ class AdaptiveSamplingAgent:
             if llm_client is not None
             else OpenAICompatibleLLMClient(llm_config or LLMConfig())
         )
-        self.assembler = assembler if assembler is not None else ContextAssembler()
+        if assembler is not None:
+            self.assembler = assembler
+        elif self.loop_config.case_base_path:
+            cb = CaseBase.load_or_create(self.loop_config.case_base_path, include_seeds=True)
+            self.assembler = ContextAssembler(case_base=cb)
+        else:
+            self.assembler = ContextAssembler()
         self.cv_store = (
             cv_store
             if cv_store is not None
@@ -509,11 +516,39 @@ class AdaptiveSamplingAgent:
                 latest_ens.to_markdown(), encoding="utf-8"
             )
 
-            # Find a representative high-quality CIF for potential relay sampling
+            # Locate best passing CIF per beta for relay sampling (`relay_ref_cif`)
+            best_cifs_by_beta: dict[str, str] = {}
             best_cif: Optional[str] = None
-            cif_candidates = sorted(round_dir.rglob("*.cif"))
-            if cif_candidates:
-                best_cif = str(cif_candidates[-1])
+            for b_f, res in sorted(exec_rec.results_by_beta.items(), key=lambda kv: float(kv[0])):
+                tag = f"beta_{b_f:.2f}".replace(".", "p")
+                tag_dir = round_dir / tag
+                if not tag_dir.exists():
+                    continue
+                cifs_in_beta = sorted(tag_dir.rglob("*.cif"))
+                if not cifs_in_beta:
+                    continue
+                # Pick highest-pLDDT passing sample index matching model_{idx}.cif when available
+                per_s = (res.filter_report or {}).get("per_sample", [])
+                passing_idxs = [i for i, item in enumerate(per_s) if item.get("passed", False)]
+                P = int(res.coords.shape[0])
+                cand_idxs = passing_idxs if passing_idxs else list(range(P))
+                best_idx = cand_idxs[0] if cand_idxs else 0
+                if res.confidence and cand_idxs:
+                    sc_t = res.confidence.get("complex_plddt")
+                    if sc_t is None:
+                        sc_t = res.confidence.get("confidence_score")
+                    if sc_t is not None:
+                        sc_vals = sc_t.detach().cpu().float().reshape(-1).tolist()
+                        if len(sc_vals) >= P:
+                            best_idx = max(cand_idxs, key=lambda idx: float(sc_vals[idx]))
+                matched = [p for p in cifs_in_beta if p.stem.endswith(f"_model_{best_idx}")]
+                chosen = str(matched[0] if matched else cifs_in_beta[0])
+                best_cifs_by_beta[f"{b_f:g}"] = chosen
+                best_cif = chosen
+            if best_cif is None:
+                cif_candidates = sorted(round_dir.rglob("*.cif"))
+                if cif_candidates:
+                    best_cif = str(cif_candidates[-1])
 
             memory.record_round(
                 round_idx=round_idx,
@@ -521,7 +556,24 @@ class AdaptiveSamplingAgent:
                 ensemble_report=latest_ens,
                 artifact_dir=str(round_dir),
                 best_sample_cif=best_cif,
+                best_cifs_by_beta=best_cifs_by_beta,
             )
+
+            # Optional automatic CaseBase distillation (strictly zero-leakage, inference-time gate)
+            if self.loop_config.auto_distill_cases:
+                distilled = distill_case_from_round(
+                    anatomy=anatomy,
+                    action=action,
+                    ensemble=latest_ens,
+                )
+                if distilled is not None:
+                    self.assembler.case_base.add_case(distilled)
+                    if self.loop_config.case_base_path:
+                        self.assembler.case_base.save(self.loop_config.case_base_path)
+                        print(
+                            f"[agent] Distilled high-quality round into CaseBase: '{distilled.case_id}'",
+                            flush=True,
+                        )
 
             pass_rate = latest_ens.physical_health.get("pass_rate")
             pc1_mono = latest_ens.pca_summary.get("pc1_beta_spearman")

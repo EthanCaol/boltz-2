@@ -143,11 +143,12 @@ def _build_default_rules() -> list[PlaybookRule]:
         PlaybookRule(
             rule_id="PB04_UNDER_ACHIEVED_LARGE_PROTEIN",
             priority=2,
-            symptom="Actual CV values fall well short of target beta (achievement_ratio < 0.65) on a >=250 aa protein.",
-            attribution="Per-atom gradient dilution and/or boltz2_default zeroing gamma in late steps.",
+            symptom="Actual CV values fall well short of target beta (achievement_ratio < 0.65) on a >=250 aa or stiff high-pLDDT protein.",
+            attribution="Per-atom gradient dilution, boltz2_default zeroing gamma in late steps, or an overly tight grad_clip_norm (<3.0) choking strong alpha.",
             recommended_action=(
                 "Increase alpha (or rescale custom_cv), set gamma_mode='always_nonzero' with lower tstop, "
-                "and verify fk_ll_weight=0.0 so high-dim ll_diff does not pull particles back to reference."
+                "do NOT choke grad_clip_norm below 3.0 (keep 8.0-15.0 or None when pass_rate is already >=0.90), "
+                "verify fk_ll_weight=0.0, and optionally switch native_knobs.method to 'solution nmr' or 'md' to soften rigid X-ray priors."
             ),
             predicate=_r_under_achieved_large_protein,
         ),
@@ -191,8 +192,9 @@ def _build_default_rules() -> list[PlaybookRule]:
             symptom="Current round achieved high physical pass rate (>=80%) and monotonic PC1 progression (>=0.85).",
             attribution="Sampling successfully traversed a clean low-energy conformational pathway.",
             recommended_action=(
-                "Consider relay sampling (set relay_ref_cif to the highest-pLDDT furthest-PC1 sample) "
-                "to explore deeper conformations, or refine the CV / stop if conformational space is well covered."
+                "Consider relay sampling by setting `relay_ref_cif` to one of the exact CIF paths listed under "
+                "'Relay Candidate Structures' in Working Memory (extreme open/closed beta) to push further along the pathway, "
+                "or refine the CV / stop if conformational space is well covered."
             ),
             predicate=_r_relay_ready,
         ),

@@ -23,13 +23,16 @@ class RoundRecord:
     diagnostic_flags: list[str] = field(default_factory=list)
     artifact_dir: Optional[str] = None
     best_sample_cif: Optional[str] = None
+    best_cifs_by_beta: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> RoundRecord:
-        return cls(**data)
+        d = dict(data)
+        d.setdefault("best_cifs_by_beta", {})
+        return cls(**d)
 
 
 class WorkingMemory:
@@ -46,6 +49,7 @@ class WorkingMemory:
         ensemble_report: EnsembleDiagnosticReport,
         artifact_dir: Optional[str | Path] = None,
         best_sample_cif: Optional[str | Path] = None,
+        best_cifs_by_beta: Optional[dict[str, str]] = None,
     ) -> RoundRecord:
         """Append a completed round's action, rationale, and key diagnostic metrics."""
         cv_names = [cv.name for cv in action.cvs]
@@ -62,6 +66,7 @@ class WorkingMemory:
             "fk_lambda": action.steering.fk_lambda,
             "fk_ll_weight": action.steering.fk_ll_weight,
             "betas": action.beta_values,
+            "native_method": action.native_knobs.method,
             "relay_ref_cif": action.relay_ref_cif,
         }
 
@@ -98,6 +103,7 @@ class WorkingMemory:
             diagnostic_flags=list(ensemble_report.diagnostic_flags),
             artifact_dir=str(artifact_dir) if artifact_dir is not None else None,
             best_sample_cif=str(best_sample_cif) if best_sample_cif is not None else None,
+            best_cifs_by_beta=dict(best_cifs_by_beta) if best_cifs_by_beta else {},
         )
         self.rounds.append(rec)
         return rec
@@ -177,6 +183,13 @@ class WorkingMemory:
             lines.append("### Trajectory Alerts")
             for w in warns:
                 lines.append(f"- **Warning**: {w}")
+
+        latest_cifs = self.rounds[-1].best_cifs_by_beta
+        if latest_cifs:
+            lines.append("")
+            lines.append("### Relay Candidate Structures (Latest Round, Highest-pLDDT Passing CIF per Beta)")
+            for b_key, cpath in latest_cifs.items():
+                lines.append(f"- `beta={b_key}`: `{cpath}`")
 
         return "\n".join(lines)
 

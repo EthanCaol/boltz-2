@@ -7,7 +7,7 @@ from pathlib import Path
 from actions.schema import Rationale, SamplingAction
 from engine.config import CVSpec, PotentialFormSpec, SteeringConfig
 from knowledge.assembler import ContextAssembler
-from knowledge.case_base import CaseBase, CaseEntry, CaseFingerprint
+from knowledge.case_base import CaseBase, CaseEntry, CaseFingerprint, distill_case_from_round
 from knowledge.memory import WorkingMemory
 from knowledge.playbook import DiagnosticPlaybook
 from perception.report import EnsembleDiagnosticReport, StaticAnatomyReport
@@ -184,3 +184,51 @@ def test_case_base_retrieval_and_context_assembler(tmp_path: Path):
     d = bundle.to_dict()
     assert d["motion_class"] == "domain_hinge"
     assert len(d["external_plugins"]) == 5
+
+
+def test_case_base_auto_distillation_and_prefix_exclusion(tmp_path: Path):
+    anat = _make_buried_pocket_anatomy()
+    anat.target_id = "P62593"
+    act = SamplingAction(
+        rationale=Rationale(
+            diagnosis="Buried pocket.",
+            hypothesis="Opening lid-wall caliper opens cavity cleanly.",
+            expected_effect="Monotonic cavity breathing.",
+        ),
+        steering=SteeringConfig(mode="hybrid", alpha=30.0, num_sampling_steps=40, tstart=40, tstop=4),
+        cvs=[CVSpec(name="rmsd_ss", cv_type="rmsd", potential=PotentialFormSpec(kind="harmonic", beta=2.0))],
+        beta_values=[-1.5, 1.5],
+    )
+    # Failing gate (low pass rate) -> None
+    ens_bad = _make_ensemble_report(flags=["low_physical_pass_rate"], rmsf=1.2, pass_rate=0.5)
+    assert distill_case_from_round(anat, act, ens_bad) is None
+
+    # Passing gate -> distilled CaseEntry
+    ens_good = _make_ensemble_report(flags=[], rmsf=0.9, pass_rate=0.95, spearman=0.92)
+    entry = distill_case_from_round(anat, act, ens_good)
+    assert entry is not None
+    assert entry.case_id == "P62593_rmsd"
+
+    cb_path = tmp_path / "case_base.json"
+    cb = CaseBase.load_or_create(cb_path, include_seeds=True)
+    cb.add_case(entry)
+    cb.save(cb_path)
+
+    # Reload via load_or_create and verify zero self-leakage for variant target ID P62593_aff
+    cb2 = CaseBase.load_or_create(cb_path, include_seeds=True)
+    anat_variant = _make_buried_pocket_anatomy()
+    anat_variant.target_id = "P62593_aff"
+    recalled = cb2.retrieve(anat_variant, top_k=5, exclude_target_id=anat_variant.target_id)
+    assert all("P62593" not in c.case_id for c, _ in recalled)
+
+    # WorkingMemory renders Relay Candidate Structures when best_cifs_by_beta is provided
+    mem = WorkingMemory(target_id="P62593")
+    mem.record_round(
+        1,
+        act,
+        ens_good,
+        best_cifs_by_beta={"-1.5": "/tmp/b_neg.cif", "1.5": "/tmp/b_pos.cif"},
+    )
+    md = mem.to_markdown()
+    assert "Relay Candidate Structures" in md
+    assert "/tmp/b_neg.cif" in md and "/tmp/b_pos.cif" in md

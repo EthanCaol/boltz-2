@@ -173,6 +173,28 @@ class _StubLLMClient:
 class _StubRunner:
     """Fast CPU mock runner exercising ActionExecutor + AdaptiveSamplingAgent without GPU."""
 
+    def __init__(self) -> None:
+        self.rebuilt_methods: list[str] = []
+
+    def rebuild_trunk_for_method(
+        self,
+        cache: TrunkCache,
+        method: str,
+        offload_trunk_to_cpu: bool = True,  # noqa: ARG002
+    ) -> TrunkCache:
+        m = method.strip().lower()
+        self.rebuilt_methods.append(m)
+        return TrunkCache(
+            target_id=cache.target_id,
+            feats=cache.feats,
+            s=cache.s,
+            z=cache.z,
+            s_inputs=cache.s_inputs,
+            pdistogram=cache.pdistogram,
+            diffusion_conditioning=cache.diffusion_conditioning,
+            method=m,
+        )
+
     def sample_with_cv(
         self,
         cache: TrunkCache,  # noqa: ARG002
@@ -258,6 +280,7 @@ def test_agent_closed_loop_with_sandbox_self_repair(tmp_path: Path):
             compute_confidence=False,
             save_cifs=False,
             custom_cv_root=str(tmp_path / "custom_cvs"),
+            case_base_path=str(tmp_path / "case_base.json"),
         ),
     )
 
@@ -310,6 +333,7 @@ def test_agent_closed_loop_with_affinity_scoring(tmp_path: Path):
             enable_affinity_scoring=True,
             save_cifs=False,
             custom_cv_root=str(tmp_path / "custom_cvs"),
+            case_base_path=str(tmp_path / "case_base_aff.json"),
         ),
     )
 
@@ -332,3 +356,51 @@ def test_agent_closed_loop_with_affinity_scoring(tmp_path: Path):
     assert "Aff Prob" in rep_md and "Aff Val" in rep_md
     # Round 2 prompt should receive the affinity-enriched report from Round 1
     assert "Aff Prob" in stub_llm.calls[-1][-1]["content"]
+
+
+def test_action_executor_dynamic_method_switch_and_cache(tmp_path: Path):
+    from actions.executor import ActionExecutor
+    from actions.schema import BoltzNativeKnobs, SamplingAction
+    from engine.config import CVSpec, SteeringConfig
+
+    feats, ref_coords = _make_synthetic_protein_ligand_feats(n_prot=14, n_lig_atoms=3, pad_atoms=4)
+    ctx = build_protein_context(feats, ref_coords=ref_coords, lining_cutoff=6.0)
+    cache = TrunkCache(
+        target_id="MOCK_METHOD",
+        feats=feats,
+        s=torch.zeros(1),
+        z=torch.zeros(1),
+        s_inputs=torch.zeros(1),
+        pdistogram=torch.zeros(1),
+        diffusion_conditioning={},
+        method="x-ray diffraction",
+    )
+    runner = _StubRunner()
+    executor = ActionExecutor(
+        runner=runner,  # type: ignore[arg-type]
+        out_root=tmp_path / "exec_method",
+        compute_confidence=False,
+        save_cifs=False,
+    )
+
+    def _make_act(method: str | None) -> SamplingAction:
+        return SamplingAction(
+            rationale=Rationale(
+                diagnosis="High-pLDDT rigid X-ray basin.",
+                hypothesis="Switch conditioning to NMR prior.",
+                expected_effect="Soften conformational barrier.",
+            ),
+            steering=SteeringConfig(mode="tds_backprop", alpha=10.0, num_sampling_steps=10, num_particles=2, tstart=10, tstop=1),
+            cvs=[CVSpec(name="rmsd_ss", cv_type="rmsd", potential=PotentialFormSpec(kind="harmonic", beta=1.5))],
+            native_knobs=BoltzNativeKnobs(method=method),
+        )
+
+    # Round 1: switch to solution nmr -> rebuild called once
+    executor.execute(1, _make_act("solution nmr"), cache=cache, ctx=ctx)
+    assert runner.rebuilt_methods == ["solution nmr"]
+    # Round 2: reuse solution nmr -> cached, no second rebuild
+    executor.execute(2, _make_act("solution nmr"), cache=cache, ctx=ctx)
+    assert runner.rebuilt_methods == ["solution nmr"]
+    # Round 3: switch to md -> rebuild called once more
+    executor.execute(3, _make_act("md"), cache=cache, ctx=ctx)
+    assert runner.rebuilt_methods == ["solution nmr", "md"]

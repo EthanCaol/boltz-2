@@ -18,7 +18,7 @@ boltz-2/
 ├── custom_cvs/              # LLM 针对各蛋白独立设计的可微集合变量源码仓库（按 <target_id>/round_XX_*.py 归档）
 ├── agent/                   # OpenAI/DeepSeek 兼容 LLM 编排主循环（诊断 → 设计 CV → 沙盒自愈 → 采样 → 迭代）
 ├── benchmarks/              # 独立事后评估与对比基准（全局/核壳口袋 RMSD、距离矩阵 PCA、基线公平对比）
-└── tests/                   # 各模块单元测试（38 项 CPU 自动化测试）与上游回归测试
+└── tests/                   # 各模块单元测试（40 项 CPU 自动化测试）与上游回归测试
 ```
 
 ---
@@ -29,7 +29,7 @@ boltz-2/
 - **最小侵入上游改动**：仅在 `src/boltz/model/modules/transformersv2.py` 开启推理期非重入激活检查点（`use_reentrant=False`），并在 `src/boltz/model/models/boltz2.py` 增加 `compute_trunk_and_conditioning()` 单次 Trunk 缓存入口。
 - **仅保留默认 RMSD 内置势**：`engine/cv.py` 移除了所有预置专用启发式 CV（不向模型泄漏 `lining_contact` 等先验公式），仅保留 `RMSDCollectiveVariable` 与 `CustomCVWrapper`，强制让 LLM 根据具体蛋白解剖结构从第一性原理编写可微 PyTorch 集合变量 `def custom_cv(coords, ref_coords, ctx) -> Float[B]`。
 - **蛋白专属 CV 仓库**（`custom_cvs/`）：每轮通过沙盒审计的 LLM 势函数自动归档至 `custom_cvs/<target_id>/round_XX_<cv_name>.py` 与 `index.json`，附带完整 Rationale、校验指标与采样诊断摘要，可直接重载复用。
-- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）；提供单次加载 `boltz2_aff.ckpt` 串行批量打分的 `score_affinity()` / `score_affinity_batch()`（自动为 FASTA 蛋白-配体输入补齐 `AffinityInfo` 与 RDKit 分子量）。
+- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用，并支持 `rebuild_trunk_for_method()` 在 **`~3.1 s`** 内动态切换 X-ray / Solution NMR / MD 条件先验（按方法缓存复用）；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）；提供单次加载 `boltz2_aff.ckpt` 串行批量打分的 `score_affinity()` / `score_affinity_batch()`（自动为 FASTA 蛋白-配体输入补齐 `AffinityInfo` 与 RDKit 分子量）。
 
 ### 2. 无泄漏感知诊断（`perception/` — Input）
 - **静态与动力学解剖**（`perception/anatomy.py`、`perception/anm.py`、`perception/pocket.py`）：
@@ -51,6 +51,7 @@ boltz-2/
 - **LLM 闭环与自愈重试**（`agent/llm_client.py`、`agent/orchestrator.py`、`agent/prompts.py`）：
   - 默认兼容本地 OpenAI 网关（如 `http://127.0.0.1:3425/v1`，自动绕过本地 `HTTP_PROXY`，宽容解析 Tool Calling JSON，支持字符串布尔安全解析、`429/5xx` 传输层指数退避重试、推理模型 `max_tokens=16384` 与 `finish_reason == "length"` 自动降档防截断，以及次轮异常时的已完成轮次优雅保留）；
   - 校验/沙盒报错自动回喂 LLM 修正；首轮隐藏 `stop` 字段并内置无泄漏**双向探索原则**（同时扫闭合与张开 `beta_values`）；
+  - **动态方法先验 + 接力采样 + 跨蛋白自动经验沉淀**：`ActionExecutor` 自动缓存并切换 `native_knobs.method`（`"x-ray diffraction"` / `"solution nmr"` / `"md"`）；`WorkingMemory` 自动向次轮暴露每档 $\beta$ 最高 pLDDT 且通过过滤的 `.cif` 路径支持 `relay_ref_cif` 接力；高质量零泄漏轮次（`pass_rate >= 0.85`、`PC1_beta_spearman >= 0.75`、无崩塌标志）经 `distill_case_from_round()` 自动沉淀至 `custom_cvs/case_base.json`（检索时按蛋白前缀严格自排除防泄漏）；
   - **可选结合亲和力闭环反馈（`--score_affinity`）**：针对蛋白-配体复合物，首轮前自动计算默认态 `affinity_baseline`，每轮结束按各 $\beta$ 挑选最优通过过滤的代表构象，经 `runner.score_affinity_for_cache()` 安全卸载结构模型并单次加载 `boltz2_aff.ckpt` 串行打分，将 `Aff Prob` / `Aff Val` 直接注入次轮提示词指导构象筛选。
 
 - **独立事后评测与批量基准套件（`benchmarks/`）**
@@ -62,7 +63,7 @@ boltz-2/
 
 ## 阶段性实测结果（RTX 4070 Ti SUPER 16 GB，完全零泄漏推理）
 
-- **自动化测试**：`38/38` 项单元测试全部通过（CPU 3.6s）。
+- **自动化测试**：`40/40` 项单元测试全部通过（CPU 3.6s）；`rebuild_trunk_for_method()` 在 GPU 上验证通过（`x-ray → solution nmr / md` 切换仅耗时 **`3.1 s`**，潜变量 `mean|Δs|=22.15 / 16.69`、`mean|Δz|=7.49`）。
 - **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
   - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
 - **5 蛋白多元隐秘口袋零泄漏基准榜单（同 `TrunkCache` 对比：无引导 vs 默认 RMSD vs 参考 `lining_contact` vs LLM 自主 CV）**：
@@ -127,9 +128,9 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **动态 `native_knobs.method` 切换与跨蛋白 `CaseBase` 自动经验沉淀**：支持 Agent 切换 X-ray / NMR / MD 条件时自动按方法缓存重建 `TrunkCache`；自动将高质量轮次（`pass_rate >= 0.85`、`PC1_beta_spearman >= 0.80`、无崩塌标志）蒸馏沉淀至持久化 `CaseBase`。
-2. **多轮接力采样（`relay_ref_cif`）与纯 Apo 高能垒隐秘口袋撬开策略**：将各 $\beta$ 最优 `.cif` 路径暴露给工作记忆并放宽僵硬 Apo 体系的 `grad_clip_norm` 指导，在纯 Apo `P62593_apo` 与三域 `P69441` 上验证多轮接力效果。
-3. **扩大零泄漏评测覆盖面**：扩展隐秘口袋基准至 8+ 个体系，并延伸验证 `membranetransporters` / `foldswitching` 等跨构象家族。
+1. **多轮接力与纯 Apo 高能垒盲开实测**：利用新落地的 `relay_ref_cif` 精确候选路径、放宽 `grad_clip_norm` 与 `solution nmr`/`md` 先验软化，在纯 Apo `P62593_apo` 与三域 `P69441` 上开展 3 轮接力实验。
+2. **扩大零泄漏评测至 8+ 个隐秘口袋体系**：从 `crypticpockets` 基准库补充激酶（如 c-Met / BACE1）、配体转运蛋白（如 NPC2 / 转铁蛋白）等新体系并汇总多蛋白总榜。
+3. **跨构象家族泛化验证**：延伸验证 `membranetransporters`（交替通道门控）与 `foldswitching`（变构二级结构转换）体系的零泄漏 LLM 势函数自主设计能力。
 
 ---
 
