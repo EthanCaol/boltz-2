@@ -330,6 +330,21 @@ class ProteinContext:
         return self.ss_atom_mask
 
     @property
+    def n_idx(self) -> Tensor:
+        """Backbone amide N atom indices ``Long[N_prot]`` (ordered by protein residue)."""
+        return self.backbone_ncaco_idx[:, 0]
+
+    @property
+    def c_idx(self) -> Tensor:
+        """Backbone carbonyl C atom indices ``Long[N_prot]`` (ordered by protein residue)."""
+        return self.backbone_ncaco_idx[:, 2]
+
+    @property
+    def o_idx(self) -> Tensor:
+        """Backbone carbonyl O atom indices ``Long[N_prot]`` (ordered by protein residue)."""
+        return self.backbone_ncaco_idx[:, 3]
+
+    @property
     def num_atoms(self) -> int:
         return int(self.atom_pad_mask.shape[0])
 
@@ -428,6 +443,33 @@ class ProteinContext:
             )
             sel = sel & (prot_chains == int(chain_id))
         return self.cb_idx[sel]
+
+    def residue_backbone_indices(
+        self,
+        residues: Sequence[int],
+        atom: str = "CA",
+        chain_id: Optional[int] = None,
+    ) -> Tensor:
+        """Return backbone atom indices (``'N'``, ``'CA'``, ``'C'``, or ``'O'``) for requested 1-based residue IDs."""
+        col_map = {"N": 0, "CA": 1, "C": 2, "O": 3}
+        key = atom.strip().upper()
+        if key not in col_map:
+            msg = f"Unsupported backbone atom '{atom}'; expected one of {tuple(col_map.keys())}."
+            raise ValueError(msg)
+        if self.prot_res_id is None:
+            prot_res_ids = self.atom_res_id[self.ca_idx]
+        else:
+            prot_res_ids = self.prot_res_id
+        res_set = torch.tensor(list(residues), dtype=torch.long, device=self.device)
+        sel = torch.isin(prot_res_ids, res_set)
+        if chain_id is not None:
+            prot_chains = (
+                self.prot_res_chain_id
+                if self.prot_res_chain_id is not None
+                else self.atom_chain_id[self.ca_idx]
+            )
+            sel = sel & (prot_chains == int(chain_id))
+        return self.backbone_ncaco_idx[sel, col_map[key]]
 
 
 def build_protein_context(

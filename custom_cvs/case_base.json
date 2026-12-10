@@ -107,5 +107,46 @@
       "A localized CB-CB cavity-gate distance CV averaged over the 8 tightest inter-helical close-contacts (6-9 A, the stitches holding the buried MFS cavity shut) will directly measure pocket gating with far higher per-atom gr",
       "Tempered SMC (fk_log_g_clip=2.5, fk_ll_weight=0) avoided particle collapse."
     ]
+  },
+  {
+    "case_id": "P02787_custom_cv",
+    "protein_name": "P02787 (327 aa, domain_hinge)",
+    "fingerprint": {
+      "num_residues": 327,
+      "has_ligand": true,
+      "structured_fraction": 0.5138,
+      "num_domains": 1,
+      "ligand_at_interface": false,
+      "pocket_burial_fraction": 0.6055,
+      "anm_top_collectivity": 0.68505,
+      "dominant_motion_class": "domain_hinge"
+    },
+    "effective_strategy": {
+      "mode": "hybrid",
+      "cv_kind": "custom_cv",
+      "cv_design_pattern": "SE(3)-invariant signed inter-lobe hinge ROTATION angle for the bilobal transferrin-type fold. coords are rigidly aligned onto ref using lobe1 core Ca (res 1-88, 252-312); the lever",
+      "alpha": 40,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4,
+      "fk_lambda": 1,
+      "fk_ll_weight": 0,
+      "fk_log_g_clip": 2.5,
+      "native_method": null,
+      "beta_values": [
+        -4.5,
+        -3.0,
+        -1.5,
+        1.5,
+        3.0,
+        4.5
+      ]
+    },
+    "outcome_summary": "pass_rate=0.93, global_RMSF=3.58 A, pocket_RMSF_share=0.08, PC1=97.5% (Spearman=1.00).",
+    "key_lessons": [
+      "P02787 is the bilobal transferrin-type N-lobe fold (lobe1 = 1-94/247-315, lobe2 = 95-246/316-327) whose functional transition is a rigid-body ROTATION of lobe2 about the inter-subdomain hinge axis (ANM mode 1, weight 0.3",
+      "Tempered SMC (fk_log_g_clip=2.5, fk_ll_weight=0) avoided particle collapse.",
+      "Bilobal architecture responded cleanly to directional inter-lobe steering without a global H/E RMSD lock."
+    ]
   }
 ]

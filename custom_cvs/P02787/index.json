@@ -1,0 +1,172 @@
+[
+  {
+    "target_id": "P02787",
+    "round_idx": 1,
+    "cv_name": "hinge_cleft_aperture",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P02787/round_01_hinge_cleft_aperture.py",
+    "description": "SE(3)-invariant inter-lobe hinge coordinate for the bilobal transferrin-type fold: 60% weight on the Lobe1-Lobe2 Calpha centroid separation, 40% on a Gaussian-weighted mean cross-lobe Calpha-Calpha distance focused on pair separations ~11 A (the residues lining the inter-subdomain metal cleft). Reference-subtracted, so 0.0 = Boltz-2 default state; negative = cleft closure, positive = cleft opening.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T10:17:17Z",
+    "rationale": {
+      "diagnosis": "P02787 (327 aa, transferrin-type N-lobe fold) is reported as bilobal with a *domain-swapped* 2-segment topology: Lobe1 = [1-94, 247-315] (163 res) and Lobe2 = [95-246, 316-327] (164 res), lambda2=0.0143, ncut=0.0455 — the classic N1/N2 subdomain crossover of the transferrin fold whose inter-subdomain hinge is the canonical iron-gate. ANM is dominated by domain_hinge motion (M1 w=0.39, collectivity 0.69, hotspots 213-222 & 140-146 in Lobe2, 277-282 in Lobe1), i.e. the low-frequency mode is a rigid-body rotation of Lobe2 relative to Lobe1 about the crossover strands. Critically, the pocket is only `partially_open` (burial 0.61, openness 0.39, ray median_hit 2.71 A) and ALL 5 A ligand-lining residues (151-157, 169, 172) belong to Lobe2, with no Lobe1 residue in the 0-8 A shell. In a transferrin-type site the metal is chelated across the cleft by residues from BOTH subdomains (Lobe1: ~63, 249; Lobe2: ~95, 188); the fact that the default Boltz-2 state only shows Lobe2 lining means the predicted conformation is a partially-open, non-bridging state. Therefore the biologically meaningful alternative conformations are hinge closure (bridging/holo-like) and, less likely, hyper-opening (apo-like), and the correct collective variable is the inter-lobe cleft aperture, not isotropic global RMSD (which would dissipate energy into the 159 coil residues and surface loops).",
+      "hypothesis": "A differentiable 'hinge cleft aperture' CV — 0.6*(Lobe1-Lobe2 C-alpha centroid separation) + 0.4*(Gaussian-weighted mean C-alpha-C-alpha distance over all cross-lobe pairs whose reference separation is near 11 A, i.e. exactly the residues lining the inter-subdomain cleft) — is reference-subtracted so it starts at 0.0 A and is strictly SE(3)-invariant (pure internal distances). Its gradient acts on the centroid of each full lobe, so it couples to the entire moving rigid body (PB02) and rotates Lobe2 about the ANM-detected crossover hinge rather than bending backbone. Negative betas (CV decreasing) compress the metal cleft and should recover cross-lobe coordination of the 6-atom ligand, closing the partially-open pocket; positive betas open it toward the apo-like state. The blended aperture term keeps the motion focused on the ligand microenvironment instead of sliding the lobes tangentially, while Boltz-2 native physical potentials (hybrid mode) preserve chirality, planarity and VDW packing.",
+      "expected_effect": "Across beta in [-4.0, -2.5, -1.0, +1.0, +2.5, +4.0] A of the blended CV, expect a monotone spread of inter-lobe centroid separation of ~3-8 A end-to-end, with RMSF concentrated on the ANM hinge hotspots (213-222, 140-146, 277-282) and near-zero RMSF in the H/E core (core deviation < 1.5 A). In the closure branch, ligand-lining cross-lobe contacts (Lobe1 63/249 <-> Lobe2 95/188/152-157) should appear, pocket SASA should fall from 370 A^2 toward ~230-280 A^2, and Aff Prob / ipTM should be maintained or improved; in the opening branch, aperture pairs 151-172/157-169 should widen by 1.5-4 A with burial dropping below 0.5. Geometric pass rate target >= 0.80 and PC1 should capture > 70% of ensemble variance so the cleanest direction can be relayed and pushed deeper in Round 2."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -4.0,
+      -2.5,
+      -1.0,
+      1.0,
+      2.5,
+      4.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 50,
+      "num_sampling_steps": 40,
+      "num_particles": 4,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "hinge_cleft_aperture",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 18.435355006658938,
+      "grad_norm": 0.15903037786483765,
+      "ref_cv_value": 3.814697322468419e-07,
+      "se3_max_diff": 2.289190888404846e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9167,
+      "rmsf_global_mean": 2.984,
+      "rmsf_pocket_fraction": 0.0802,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "off_pocket_rmsf_dilution"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 6.349,
+        "lining_rg_by_beta": {
+          "-4": 18.564,
+          "-2.5": 7.333,
+          "-1": 20.195,
+          "1": 28.548,
+          "2.5": 16.904,
+          "4": 26.027
+        },
+        "ligand_com_disp_by_beta": {
+          "-4": 18.816,
+          "-2.5": 2.99,
+          "-1": 21.805,
+          "1": 30.239,
+          "2.5": 16.63,
+          "4": 24.906
+        },
+        "openness_by_beta": {
+          "-4": 0.512,
+          "-2.5": 0.523,
+          "-1": 0.215,
+          "1": 0.285,
+          "2.5": 0.184,
+          "4": 0.406
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P02787",
+    "round_idx": 2,
+    "cv_name": "hinge_rotation_frame",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P02787/round_02_hinge_rotation_frame.py",
+    "description": "SE(3)-invariant signed inter-lobe hinge ROTATION angle for the bilobal transferrin-type fold. coords are rigidly aligned onto ref using lobe1 core Ca (res 1-88, 252-312); the lever arm from the hinge pivot (res 89-99, 240-251) to the lobe2 core centroid (res 105-140, 180-235) is decomposed in the orthonormal ref frame (e1 = hinge->lobe2 arm, e2 = orthogonalized hinge->lobe1-axis component) and its signed angle is returned as tens of degrees (0 = Boltz-2 default; + = lobe2 rotation one way, - = the other). Purely rotational: no centroid-separation (translational) blow-up of the cleft.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T10:19:38Z",
+    "rationale": {
+      "diagnosis": "Round 1 (custom hinge_cleft_aperture = 0.6*inter-lobe centroid separation + 0.4*Gaussian cross-lobe Ca-Ca distance, alpha=50) achieved excellent pathway monotonicity (PC1=92.7%, rho=1.00, PC1/ANM cos=0.646) and high physical pass (0.92), but the pocket itself was destroyed rather than remodeled: lining_Rg exploded from 6.35 A to 16.9-28.5 A and ligand COMs were displaced 16-30 A at nearly every beta, while pocket RMSF share stayed at 0.08 (flag off_pocket_rmsf_dilution) with the largest hot spots in lobe-1 termini (res 1-2, 7.65 A; 286-291, 4.38 A). The isotropic separation term pushed the two transferrin-type lobes apart translationally, dissipating force into terminal loops and inflating the cleft instead of executing the physiological hinge rotation. Only beta=-2.5 stayed native-like (lining_Rg=7.3, ligand disp=3.0, pass=1.00).",
+      "hypothesis": "P02787 is the bilobal transferrin-type N-lobe fold (lobe1 = 1-94/247-315, lobe2 = 95-246/316-327) whose functional transition is a rigid-body ROTATION of lobe2 about the inter-subdomain hinge axis (ANM mode 1, weight 0.39, domain_hinge with hotspots 140-146/213-222 in lobe2), not a centroid translation. Replacing the separation-based CV with a pure signed hinge-rotation coordinate - measured in the reference frame of lobe1 (differentiable Kabsch on lobe1 Ca, then atan2 of the lobe2-core lever arm in the ref e1/e2 plane, i.e. 0 at the Boltz-2 default and signed in tens of degrees) - should preserve local pocket and backbone geometry while still moving the entire 164-residue lobe2 (including the 140-175 pocket-proximal region) as one coherent body. Anchoring the frame on lobe1 also removes the arbitrary terminal flapping that diluted pocket RMSF.",
+      "expected_effect": "A monotonic, bidirectional hinge-rotation pathway (+/-15, +/-30, +/-45 deg) in which pocket RMSF share rises from 0.08 to >=0.30, pocket lining_Rg stays in a physical 6-12 A band (no 20-28 A blow-up), ligand COM displacement stays <8 A, pass_rate >=0.85 with clash_rate <=0.10, pLDDT >=0.93, and PC1 remains >=85% with monotonic target/beta progression."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -4.5,
+      -3.0,
+      -1.5,
+      1.5,
+      3.0,
+      4.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 40,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "hinge_rotation_frame",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 30.776824001804926,
+      "grad_norm": 0.1402362734079361,
+      "ref_cv_value": -1.4138514643491362e-06,
+      "se3_max_diff": 4.022382199764252e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9333,
+      "rmsf_global_mean": 3.584,
+      "rmsf_pocket_fraction": 0.0798,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "off_pocket_rmsf_dilution"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 6.349,
+        "lining_rg_by_beta": {
+          "-4.5": 24.455,
+          "-3": 18.513,
+          "-1.5": 21.904,
+          "1.5": 20.533,
+          "3": 15.449,
+          "4.5": 25.071
+        },
+        "ligand_com_disp_by_beta": {
+          "-4.5": 22.894,
+          "-3": 17.611,
+          "-1.5": 21.226,
+          "1.5": 20.57,
+          "3": 14.265,
+          "4.5": 26.94
+        },
+        "openness_by_beta": {
+          "-4.5": 0.509,
+          "-3": 0.381,
+          "-1.5": 0.391,
+          "1.5": 0.575,
+          "3": 0.494,
+          "4.5": 0.522
+        }
+      }
+    }
+  }
+]

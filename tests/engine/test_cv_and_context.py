@@ -368,3 +368,10 @@ def test_zero_misalignment_cif_loading(tmp_path: Path):
     assert matched.sum().item() == 8 * 5 + 2 - 1
     max_err = (ctx_cif.ref_coords[matched] - ctx_mem.ref_coords[matched]).abs().max().item()
     assert max_err < 1e-3
+
+    # Verify backbone N/C/O index helpers
+    assert ctx_mem.n_idx.shape == (8,)
+    assert ctx_mem.c_idx.shape == (8,)
+    assert ctx_mem.o_idx.shape == (8,)
+    assert torch.equal(ctx_mem.residue_backbone_indices([1, 3], atom="O"), ctx_mem.o_idx[[0, 2]])
+    assert torch.equal(ctx_mem.residue_backbone_indices([2, 4], atom="N"), ctx_mem.n_idx[[1, 3]])

@@ -75,6 +75,7 @@ Call the `propose_sampling_action` tool with a valid `SamplingAction`:
 - `ref_coords`: `FloatTensor[M, 3]` (reference all-atom coordinates; move to `coords.device` if needed).
 - `ctx.ca_idx`: `LongTensor[N_prot]` — atom indices of protein Cα atoms (ordered by protein residue).
 - `ctx.cb_idx`: `LongTensor[N_prot]` — atom indices of protein Cβ atoms (Gly falls back to Cα).
+- `ctx.n_idx`, `ctx.c_idx`, `ctx.o_idx` (and `ctx.backbone_ncaco_idx: LongTensor[N_prot, 4]`): backbone N, C, O atom indices for differentiable hydrogen-bond / alpha-helix (`O(i)...N(i+4)`) / beta-sheet / backbone dihedral CVs.
 - `ctx.lig_idx`: `LongTensor[N_lig]` — atom indices of ligand heavy atoms (empty if apo).
 - `ctx.lining_idx`: `Optional[LongTensor[N_lining]]` — Cβ atom indices of protein residues within 5 Å of the ligand in the default prediction (`None` if no ligand).
 - `ctx.ss_atom_mask` (alias `ctx.ss_mask`): `BoolTensor[M]` — atoms in DSSP alpha-helices (`H`) or beta-sheets (`E`).
@@ -86,6 +87,7 @@ Call the `propose_sampling_action` tool with a valid `SamplingAction`:
 - `ctx.residue_atom_mask(residues, chain_id=None) -> BoolTensor[M]` — atom mask for a list of 1-based residue IDs.
 - `ctx.residue_ca_indices(residues, chain_id=None) -> LongTensor[K]` — Cα atom indices for a list of 1-based residue IDs.
 - `ctx.residue_cb_indices(residues, chain_id=None) -> LongTensor[K]` — Cβ atom indices for a list of 1-based residue IDs.
+- `ctx.residue_backbone_indices(residues, atom="N"|"CA"|"C"|"O", chain_id=None) -> LongTensor[K]` — backbone N/CA/C/O atom indices for a list of 1-based residue IDs.
 - `ctx.anm_modes`: `Optional[FloatTensor[K, N_prot, 3]]` — top-K collective low-frequency ANM normal mode eigenvectors on Cα atoms.
 - `ctx.pae_blocks`: `Optional[list[dict]]` — inter-domain high-PAE blocks.
 - `ctx.geometric_lobes`: `Optional[dict]` — Fiedler spectral lobe bisection (`is_bilobal`, `ligand_spans_lobes`, `lobe_1["residues"]`, `lobe_2["residues"]`, `lobe_1["segments"]`, `lobe_2["segments"]`).
