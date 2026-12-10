@@ -1,0 +1,158 @@
+[
+  {
+    "target_id": "P79345",
+    "round_idx": 1,
+    "cv_name": "cleft_aperture_cb_pairmean",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P79345/round_01_cleft_aperture_cb_pairmean.py",
+    "description": "Mean Cbeta-Cbeta distance across the 8 tight pocket-mouth lining pairs (20-36, 36-96, 96-100, 96-128, 101-128, 56-64, 56-66, 105-126) that span the domain_hinge cleft of P79345; returned as a signed angstrom change relative to the Boltz-2 reference so harmonic beta targets are directly in Angstroms of cleft opening (+) or closure (-).",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T08:55:47Z",
+    "rationale": {
+      "diagnosis": "P79345 is a compact 130-residue, beta-rich single-domain protein (E=66, 0 helices) whose ligand sits in a `closed_buried` intra-domain pocket (burial=0.79, openness=0.21, SASA=695 Å^2). All three ANM modes are classified `domain_hinge` with modest collectivity (0.51-0.61) and hotspots clustered at 97-103, 84-86, 59-64, 32-34 — i.e. two beta-sheet-rich lobes hinging about a cleft that constitutes the pocket mouth. The report explicitly lists 8 short 'critical CB-CB pairs' at 6.0-6.7 Å spanning exactly this cleft (20-36, 36-96, 96-100, 96-128, 101-128, 56-64, 56-66, 105-126), confirming a tense, tightly packed pocket mouth. Since the default prediction is closed/buried, the unseen alternative state could lie either toward opening (+) or further compaction/closure (-), so the beta sweep must be bidirectional.",
+      "hypothesis": "The functional degree of freedom is the inter-lobe cleft aperture: a rigid-body hinge rotation of lobe B (beta-sheet block ~ residues 84-130) relative to lobe A (~residues 20-66) about the 56-66/96-100 pivot. Isotropic global RMSD would dissipate energy into the 64 unstructured/loop residues; instead, a direct differentiable cleft-aperture CV — the mean Cβ-Cβ distance over the 8 tight lining pairs that span the pocket mouth — cleanly couples to the hinge coordinate. Because keypairs are sub-7 Å, an increase is pocket opening (ligand release/entry competent) and a decrease is a deeper closed basin.",
+      "expected_effect": "Beta = +1.0/+2.0 Å should open the cleft by ~1-2 Å mean pair distance (pocket SASA up, burial fraction down toward 0.55-0.65) via rigid hinge swing of the 84-130 sheet block, while beta = -1.0/-2.0 Å compacts the mouth and tests a deeper closed basin. Expect PCA to show a single dominant inter-lobe hinge mode (PC1 > 60% variance), RMSF concentrated at hotspots 59-64, 84-86, 97-103 rather than termini, physical pass rate >= 0.80 (hybrid mode + native VDW/chiral potentials), and ipTM/affinity not collapsing at moderate +1.0 Å."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -2.0,
+      -1.0,
+      1.0,
+      2.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "cleft_aperture_cb_pairmean",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 23.118121000152314,
+      "grad_norm": 0.6464990377426147,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 1.0,
+      "rmsf_global_mean": 0.351,
+      "rmsf_pocket_fraction": 0.4519,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.993,
+        "lining_rg_by_beta": {
+          "-2": 9.898,
+          "-1": 9.823,
+          "1": 10.113,
+          "2": 10.257
+        },
+        "ligand_com_disp_by_beta": {
+          "-2": 0.47,
+          "-1": 0.32,
+          "1": 0.303,
+          "2": 0.275
+        },
+        "openness_by_beta": {
+          "-2": 0.219,
+          "-1": 0.194,
+          "1": 0.197,
+          "2": 0.216
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P79345",
+    "round_idx": 2,
+    "cv_name": "cleft_aperture_gating",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P79345/round_02_cleft_aperture_gating.py",
+    "description": "Mean Cbeta-Cbeta distance across the 8 tight pocket-mouth 'zipper' pairs (20-36, 36-96, 96-100, 96-128, 101-128, 56-64, 56-66, 105-126) that close the closed_buried ligand cleft of P79345, returned as a signed angstrom change relative to the reference. Larger = cleft/pocket opening, smaller = closure. With a relayed reference the value is measured from the already-opened intermediate state.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T08:59:32Z",
+    "rationale": {
+      "diagnosis": "Round 1 was physically flawless (pass_rate=1.00, clash/break/plddt_drop all 0.00) with a perfectly monotonic pathway (PC1 monotonicity=1.0, PC1=37.9%), but severely under-achieved the beta targets (achievement ~0.5: +2->+1.07, -2->-1.07). The result is only 0.35 A global RMSF and essentially unchanged pocket openness (0.19-0.22) despite beta-sweep; the closed_buried pocket (burial=0.79) never opens. The cleft-aperture CV is directionally correct (lining_Rg rises monotonically 9.82(-1)->10.26(+2)) and motion is correctly localized to the ligand-proximal gating rim (RMSF hotspot 56/59-64 at 5.3 A from ligand), so the CV and the region are right - only the amplitude is ~half of requested because the diffusion prior + native physical potentials restore to the reference faster than alpha=25 can push.",
+      "hypothesis": "Under-achievement is a force-balance/dilution problem, not a wrong CV. Because Round 1 is clean and monotonic along the opening coordinate, relay re-anchoring at the beta=+2 opened conformer moves the prior/reference center onto the opened state, eliminating the ~half-amplitude restoring penalty so that cumulative opening can traverse the high-barrier open basin. Combined with higher alpha (~40) and a positive beta sweep measured from the opened reference, this should convert the shallow aromatic cleft 'zipper' (tight 6-9 A pocket-mouth CB-CB pairs) into a genuinely open, solvent-accessible mouth.",
+      "expected_effect": "Cumulative cleft opening ~2-4 A beyond Round 1 (relayed +2 state plus 0.5-3.5 A additional), global RMSF rising from 0.35 to ~0.6-0.9 A localized at the 56-66 / 96-101-128 gating rim, lining_Rg and ray-cast pocket openness increasing monotonically with beta, while pass_rate stays >=0.9 (hybrid native physical potentials + relaxed grad_clip protect stereochemistry)."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      0.5,
+      1.5,
+      2.5,
+      3.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 40,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 3
+    },
+    "validation_report": {
+      "name": "cleft_aperture_gating",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 5.69790000008652,
+      "grad_norm": 0.6845987439155579,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 9.5367431640625e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.0,
+      "rmsf_global_mean": 1.699,
+      "rmsf_pocket_fraction": 0.5229,
+      "pc1_beta_spearman": 0.8,
+      "diagnostic_flags": [
+        "low_physical_pass_rate",
+        "plddt_collapse",
+        "smc_particle_degeneracy"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.993,
+        "lining_rg_by_beta": {
+          "0.5": 10.41,
+          "1.5": 10.922,
+          "2.5": 11.38,
+          "3.5": 11.504
+        },
+        "ligand_com_disp_by_beta": {
+          "0.5": 1.057,
+          "1.5": 2.717,
+          "2.5": 2.096,
+          "3.5": 1.451
+        },
+        "openness_by_beta": {
+          "0.5": 0.182,
+          "1.5": 0.229,
+          "2.5": 0.195,
+          "3.5": 0.273
+        }
+      }
+    }
+  }
+]

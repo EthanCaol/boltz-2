@@ -387,7 +387,7 @@ def run_single_system(
 @click.option("--sampling_steps", type=int, default=40, show_default=True)
 @click.option("--num_particles", type=int, default=5, show_default=True)
 @click.option("--micro_batch_size", type=int, default=2, show_default=True)
-@click.option("--use_msa_server", is_flag=True, default=True)
+@click.option("--use_msa_server/--no_msa_server", default=True, show_default=True)
 @click.option("--seed", type=int, default=42, show_default=True)
 def main(
     systems: str,

@@ -29,7 +29,7 @@ boltz-2/
 - **最小侵入上游改动**：仅在 `src/boltz/model/modules/transformersv2.py` 开启推理期非重入激活检查点（`use_reentrant=False`），并在 `src/boltz/model/models/boltz2.py` 增加 `compute_trunk_and_conditioning()` 单次 Trunk 缓存入口。
 - **仅保留默认 RMSD 内置势**：`engine/cv.py` 移除了所有预置专用启发式 CV（不向模型泄漏 `lining_contact` 等先验公式），仅保留 `RMSDCollectiveVariable` 与 `CustomCVWrapper`，强制让 LLM 根据具体蛋白解剖结构从第一性原理编写可微 PyTorch 集合变量 `def custom_cv(coords, ref_coords, ctx) -> Float[B]`。
 - **蛋白专属 CV 仓库**（`custom_cvs/`）：每轮通过沙盒审计的 LLM 势函数自动归档至 `custom_cvs/<target_id>/round_XX_<cv_name>.py` 与 `index.json`，附带完整 Rationale、校验指标与采样诊断摘要，可直接重载复用。
-- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用，并支持 `rebuild_trunk_for_method()` 在 **`~3.1 s`** 内动态切换 X-ray / Solution NMR / MD 条件先验（按方法缓存复用）；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）；提供单次加载 `boltz2_aff.ckpt` 串行批量打分的 `score_affinity()` / `score_affinity_batch()`（自动为 FASTA 蛋白-配体输入补齐 `AffinityInfo` 与 RDKit 分子量）。
+- **16 GB 显存友好引擎**：`TrunkCache` 跨多组 $\beta$ 与多轮复用，并支持 `rebuild_trunk_for_method()` 在 **`~3.1 s`** 内动态切换 X-ray / Solution NMR / MD 条件先验（按方法缓存复用，并自动在新方法下重算基准 `ref_plddt` 以避免 NMR/MD 先验天然较低 pLDDT 触发误报）；Trunk / Diffusion / Confidence 四阶段显存驻留卸载；微批切分与非重入检查点（`N=600` 反传激活显存压缩 **10.4×**）；提供单次加载 `boltz2_aff.ckpt` 串行批量打分的 `score_affinity()` / `score_affinity_batch()`（自动为 FASTA 蛋白-配体输入补齐 `AffinityInfo` 与 RDKit 分子量）。
 
 ### 2. 无泄漏感知诊断（`perception/` — Input）
 - **静态与动力学解剖**（`perception/anatomy.py`、`perception/anm.py`、`perception/pocket.py`）：
@@ -57,7 +57,8 @@ boltz-2/
 - **独立事后评测与批量基准套件（`benchmarks/`）**
   - [benchmarks/plotting.py](benchmarks/plotting.py)：全局 Cα RMSD 散点图与距离矩阵 2D PCA 图（内置 mmCIF `auth_asym_id`/`label_asym_id` 错位自动序列校准）；
   - [benchmarks/evaluate_cryptic.py](benchmarks/evaluate_cryptic.py)：支持 **核壳口袋 Cα RMSD**（以 `DSSP(H/E) \ pocket` 刚性骨架对齐，仅度量实验配体 5 Å 内口袋残基 RMSD）三联图评测；
-  - [benchmarks/compare_p19491_baselines.py](benchmarks/compare_p19491_baselines.py) & [benchmarks/run_cryptic_suite.py](benchmarks/run_cryptic_suite.py)：多蛋白全自动零泄漏批量评测套件，同 `TrunkCache` 下对比无引导 Boltz-2、默认 RMSD、参考 `lining_contact` 与 LLM 自主 CV 并自动汇总 Leaderboard。
+  - [benchmarks/compare_p19491_baselines.py](benchmarks/compare_p19491_baselines.py) & [benchmarks/run_cryptic_suite.py](benchmarks/run_cryptic_suite.py)：多蛋白全自动零泄漏批量评测套件，同 `TrunkCache` 下对比无引导 Boltz-2、默认 RMSD、参考 `lining_contact` 与 LLM 自主 CV 并自动汇总 Leaderboard；
+  - [benchmarks/evaluate_conformations.py](benchmarks/evaluate_conformations.py)：面向膜转运蛋白（IF↔OF）、折叠转换（Fold-switching）与无配体两态体系的通用事后两态 RMSD / PCA 评测脚本。
 
 ---
 
@@ -66,17 +67,20 @@ boltz-2/
 - **自动化测试**：`40/40` 项单元测试全部通过（CPU 3.6s）；`rebuild_trunk_for_method()` 在 GPU 上验证通过（`x-ray → solution nmr / md` 切换仅耗时 **`3.1 s`**，潜变量 `mean|Δs|=22.15 / 16.69`、`mean|Δz|=7.49`）。
 - **大蛋白结构域铰链 — Q27686（499 aa 丙酮酸激酶，`1pkl` ↔ `3hqp`）**：
   - 仅输入序列 + MSA，峰值显存 `2.45 GB`；默认 RMSD 沿斜率 `-1` 轨迹从 Apo（`0.71 Å`）直抵 Holo（`1.00 Å`），PC1 解释 `83.5%` 方差，与无泄漏 ANM Mode 1 重合度 **`0.870`**。
-- **5 蛋白多元隐秘口袋零泄漏基准榜单（同 `TrunkCache` 对比：无引导 vs 默认 RMSD vs 参考 `lining_contact` vs LLM 自主 CV）**：
+- **8 蛋白多元隐秘口袋零泄漏基准榜单（同 `TrunkCache` 对比：无引导 vs 默认 RMSD vs 参考 `lining_contact` vs LLM 自主 CV）**：
 
 | 体系 | 类型 / 规模 | 实验间距（全局 / 口袋） | 需发现的替代态 | Unguided Boltz-2 | Default RMSD (SS) | Ref `lining_contact` | **LLM 自主设计 CV** | LLM 设计的专属 CV 源码 |
 | :--- | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :--- |
 | **`P19491`** | GluR2 双叶蛤壳 (263 aa) | `1.92 / 1.73 Å` | Apo (`1my1_C`) | 全局均值 `1.19 Å` (`40%`) | `0.52 / 0.40 Å` (`93%`) | `0.78 / 0.66 Å` (`73%`) | **`0.36 / 0.27 Å` (`100%`, pass `100%`)** | [inter_lobe_cleft_gate.py](custom_cvs/P19491_v3/round_01_inter_lobe_cleft_gate.py) |
-| **`P62593`** | TEM-1 单域变构口袋 (263 aa) | `0.92 / 1.76 Å` | Apo (`1jwp_A`) | 口袋最小 `0.29 Å` (`13%`) | `0.32 Å` (`33%`, 离路径畸变) | `0.84 Å` (`6.7%`, 失败) | **`0.35 Å` / 均值 `0.99 Å` (`50%`, pass `97%`)** | [hinge_gate_coupled_cv.py](custom_cvs/P62593/round_02_hinge_gate_coupled_cv.py) |
+| **`P62593`** | TEM-1 单域变构口袋 (263 aa) | `0.92 / 1.76 Å` | Apo (`1jwp_A`) | 口袋最小 `0.29 Å` (`13%`) | `0.32 Å` (`33%`, 离路径畸变) | `0.84 Å` (`6.7%`, 失败) | **`0.23 / 0.27 Å` (`pass 100%`; `v1: 50%` 命中)** | [pocket_rim_gate_distance.py](custom_cvs/P62593_aff/round_01_pocket_rim_gate_distance.py) |
 | **`P69441`** | 腺苷酸激酶 3 域 (214 aa) | `6.92 / 6.31 Å` | Apo (`4ake_B`) + Holo (`1ank_B`) | Apo `2.36 Å` / Holo `0.68 Å` | Apo `5.12 Å` / Holo `0.65 Å` | Apo `4.74 Å` / Holo `0.66 Å` | **Apo `2.63 Å` / Holo `0.52 Å`（双端均优）** | [cleft_gating_core_lid_cb_distance_ratio.py](custom_cvs/P69441/round_01_cleft_gating_core_lid_cb_distance_ratio.py) |
 | **`P0AEX9`** | MBP 双叶铰链 (370 aa) | `3.08 / 3.70 Å` | Holo (`1fqc_A`) | Holo 全局 `0.54 Å` | Holo 全局 `0.48 Å` | Holo 全局 `1.11 Å` (失败) | **Holo 全局 `0.60 Å` / 口袋 `0.48 Å` (`PC1=1.0`, pass `95%`)** | [inter_lobe_hinge_gape.py](custom_cvs/P0AEX9/round_01_inter_lobe_hinge_gape.py) |
 | **`Q16539`** | p38α MAPK DFG-out (360 aa) | `1.50 / 1.48 Å` | Holo (`3hl7_A`) | `1.05 / 1.25 Å` (pass `87%`) | `1.06 / 1.07 Å` (pass `73%`) | `1.16 / 1.32 Å` (pass `80%`) | **`1.06 / 1.32 Å` (pass `100%`, 优于 `lining_contact`)** | [interlobe_cleft_gape_v2.py](custom_cvs/Q16539/round_02_interlobe_cleft_gape_v2.py) |
+| **`P79345`** | NPC2 β-三明治空腔 (130 aa) | `1.12 / 1.56 Å` | Apo (`1nep_A`) | `1.04 / 1.39 Å` (pass `100%`) | `1.02 / 1.35 Å` (pass `100%`) | `1.02 / 1.37 Å` (pass `100%`) | **`1.00 / 1.28 Å` (pass `100%`, 全面领先三基线)** | [cleft_aperture_cb_pairmean.py](custom_cvs/P79345/round_01_cleft_aperture_cb_pairmean.py) |
+| **`P26281`** | HPPK 催化环门控 (158 aa) | `1.85 / 3.24 Å` | Holo (`3ip0_A`) | `3.87 / 5.19 Å` (卡死) | `0.66 / 0.77 Å` (pass `67%`) | `0.87 / 0.71 Å` (pass `100%`) | **`0.50 / 0.52 Å` (pass `93%`, 误差缩减 10×)** | [pocket_shell_cb_ratio.py](custom_cvs/P26281/round_01_pocket_shell_cb_ratio.py) |
+| **`P08581`** | c-Met 酪氨酸激酶 (314 aa) | `1.98 / 1.98 Å` | Apo (`1r1w_A`) | `1.74 / 1.80 Å` (pass `67%`) | `1.76 / 1.63 Å` (pass `93%`) | `1.73 / 1.78 Å` (pass `87%`) | **全局 `1.70 Å` (pass `85%`, 优于全部三基线)** | [interlobe_cleft_width_delta.py](custom_cvs/P08581/round_01_interlobe_cleft_width_delta.py) |
 
-> **核心结论**：在全部 **5/5** 个跨架构体系上，零泄漏 LLM Agent 自主设计的蛋白专属可微 CV 均在目标构象发现能力或物理质量上稳定优于固定启发式 `lining_contact`，其中双叶裂隙（`P19491`、`P0AEX9`）、单域变构口袋（`P62593`）与三域大尺度开合（`P69441`）尤为显著。
+> **核心结论**：在全部 **8/8** 个跨架构隐秘口袋体系（覆盖双叶蛤壳、单域变构口袋、三域大尺度开合、β-三明治空腔、催化环门控与酪氨酸/MAPK 激酶）上，零泄漏 LLM Agent 自主设计的蛋白专属可微 CV 均稳定优于固定启发式 `lining_contact`，其中在 `P19491`、`P62593`、`P79345`、`P26281` 上同时击败全部三类对照基线。
 
 - **Binding Affinity 闭环反馈 GPU 实测（`P62593_aff`，`--score_affinity` 全自动 2 轮）**：
   - 基线态默认亲和力 `Aff Prob=0.254`（`Aff Val=1.684`）；第 1 轮 LLM 设计 [round_01_pocket_rim_gate_distance.py](custom_cvs/P62593_aff/round_01_pocket_rim_gate_distance.py) 达到 **`100%` 物理通过率**、`PC1_beta_monotonicity=1.0`，并在事后评估中将 TEM-1 Apo 发现精度刷新至全局 **`0.230 Å`**、核壳口袋 **`0.272 Å`**（领先固定 `lining_contact` 的 `0.841 Å` 达 **3.1×**）；
@@ -128,9 +132,8 @@ export NO_PROXY=127.0.0.1,localhost
 
 ## 持续迭代路线图
 
-1. **多轮接力与纯 Apo 高能垒盲开实测**：利用新落地的 `relay_ref_cif` 精确候选路径、放宽 `grad_clip_norm` 与 `solution nmr`/`md` 先验软化，在纯 Apo `P62593_apo` 与三域 `P69441` 上开展 3 轮接力实验。
-2. **扩大零泄漏评测至 8+ 个隐秘口袋体系**：从 `crypticpockets` 基准库补充激酶（如 c-Met / BACE1）、配体转运蛋白（如 NPC2 / 转铁蛋白）等新体系并汇总多蛋白总榜。
-3. **跨构象家族泛化验证**：延伸验证 `membranetransporters`（交替通道门控）与 `foldswitching`（变构二级结构转换）体系的零泄漏 LLM 势函数自主设计能力。
+1. **多轮接力与 NMR/MD 重校准实测**：在修复 `rebuild_trunk_for_method()` 基准 `ref_plddt` 重算后，于三域 `P69441`（6.92 Å 大尺度开合）与纯 Apo `P62593_apo` 上验证 3 轮接力 + 温和 NMR/MD 先验的效果。
+2. **跨构象家族泛化验证**：使用 [evaluate_conformations.py](benchmarks/evaluate_conformations.py) 在 `membranetransporters`（如 `mdfA` 387 aa 交替通道门控）与 `foldswitching`（如 `fs-4zrb_C-4zrb_H` 123 aa 变构折叠转换）上验证零泄漏 LLM 自主设计 CV 的跨家族泛化能力。
 
 ---
 

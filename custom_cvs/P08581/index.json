@@ -1,0 +1,158 @@
+[
+  {
+    "target_id": "P08581",
+    "round_idx": 1,
+    "cv_name": "interlobe_cleft_width_delta",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P08581/round_01_interlobe_cleft_width_delta.py",
+    "description": "Pocket-centred inter-lobe hinge/breathing coordinate for the MET kinase domain: 0.6 x mean CB-CB distance across the 8 pocket-spanning inter-lobe contacts (94-165, 149-156, 94-111, 93-149, 94-174, 64-111, 149-174, 156-176) + 0.4 x distance between structured-core CA centroids of the two spectral lobes (low-pLDDT coil 177-198 excluded). Returned as signed Angstrom change relative to the Boltz-2 default prediction (0.0 at reference); built only from internal distances so it is exactly invariant to rigid-body rotation/translation.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T09:11:12Z",
+    "rationale": {
+      "diagnosis": "P08581 (MET receptor tyrosine kinase construct, 314 aa) folds as a classic bilobal kinase with the 36-atom inhibitor sitting in a deeply buried inter-lobe cleft (ray-cast burial=0.94, openness=0.06, SASA=680 Å², ligand_spans_lobes=True). Spectral bisection gives Lobe1=119 res (1-89, 94-115, 177-184) and Lobe2=195 res (90-93, 116-176, 185-314). ANM modes 1 and 3 are 'cavity_breathing' (w=0.35/0.17) and mode 2 is 'domain_hinge' (w=0.27), with hotspots on the N-terminal beta-sheet / Gly-rich-loop region (res 1-16, 53-58, 71-73) — i.e. the dominant soft mode is an inter-lobe breathing/hinge of the cleft rather than a local loop. The 8 critical 6-9 Å CB-CB contacts (94-165, 149-156, 94-111, 93-149, 94-174, 64-111, 149-174, 156-176) straddle the two lobes and line the ligand pocket, so they are a direct scalar readout of cleft width. The default prediction is a tightly closed holo-like state, so the alternate basin is expected to be an opened/remodelled cleft (apo/DFG-out-like), but direction is not known a priori, so beta is swept bidirectionally.",
+      "hypothesis": "The functional degree of freedom here is the inter-lobe cleft width / hinge breathing coordinate, not isotropic global RMSD. A tailored differentiable CV = 0.6 × mean CB-CB distance over the 8 pocket-spanning inter-lobe contact pairs (local, pocket-centred, large per-atom gradient) + 0.4 × distance between the structured-core Cα centroids of the two spectral lobes (global hinge amplitude, low-pLDDT coil segments 177-198 excluded via ss_res_mask) will push the two lobes apart/together coherently. It is built purely from internal distances, hence exactly SE(3)-invariant (no Kabsch absorption of hinge rotation), and returns a signed Å delta from the reference starting at 0.0 so beta values are directly interpretable as Å of cleft opening.",
+      "expected_effect": "Round 1: 4 beta targets [-1.5, 1.0, 2.0, 3.0] Å × 5 particles = 20 samples in hybrid mode with Boltz-2 native physical/contact potentials. Expect (i) positive betas to widen the pocket: mean of the 8 cleft CB-CB pairs increasing by ~0.8-2.5 Å, pocket SASA rising from 680 Å² toward 800-1000 Å² and burial falling below 0.85 while ss-atom RMSD stays < 1.5 Å (secondary structure preserved); (ii) negative beta to test a compaction basin, likely sterically strained (predicting it will be rejected on physical pass rate). Diagnostics will show a monotonic PCA-1 progression along the cleft-width axis with 80%+ geometric pass rate, identifying which direction (open vs closed) is the low-energy alternative basin for the Round-2 relay/refinement."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.5,
+      1.0,
+      2.0,
+      3.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 18,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "interlobe_cleft_width_delta",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 10.728841996751726,
+      "grad_norm": 0.4104158878326416,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 1.9073486328125e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.85,
+      "rmsf_global_mean": 0.835,
+      "rmsf_pocket_fraction": 0.1383,
+      "pc1_beta_spearman": 0.4,
+      "diagnostic_flags": [
+        "under_achieved_beta",
+        "non_monotonic_pca_progression"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.37,
+        "lining_rg_by_beta": {
+          "-1.5": 9.315,
+          "1": 9.423,
+          "2": 9.481,
+          "3": 9.573
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.5": 0.328,
+          "1": 0.21,
+          "2": 0.261,
+          "3": 0.281
+        },
+        "openness_by_beta": {
+          "-1.5": 0.047,
+          "1": 0.044,
+          "2": 0.062,
+          "3": 0.062
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P08581",
+    "round_idx": 2,
+    "cv_name": "interlobe_hinge_opening_structured",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P08581/round_02_interlobe_hinge_opening_structured.py",
+    "description": "Signed change (A) in the distance between structured-core Ca centroids of the two Fiedler spectral lobes (non-H/E flexible coil excluded). Directional hinge-opening coordinate for the bilobal MET kinase inter-lobe cleft: 0.0 at the Boltz-2 default closed_buried prediction, positive = lobes separate (opening). Built from internal centroid geometry, hence exactly invariant to rigid-body rotation/translation and monotonic in hinge angle.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:14:37Z",
+    "rationale": {
+      "diagnosis": "Round 1 CV 'interlobe_cleft_width_delta' severely under-achieved: slope ~0.19 (beta=3 -> actual 0.58 A; beta=1 -> 0.10 A) on a stiff 314-aa pLDDT~0.90 protein. Pocket RMSF share is only 0.14 while hotspots concentrate in flexible coil 182-198 and N-term 1-11, i.e. force leaked into loops instead of the cleft. PC1 is non-monotonic (beta=1 -> -4.46 vs beta=3 -> +4.48, rho=0.40) and ANM overlap is only 0.336. Pocket stayed closed_buried at every beta (openness 0.05-0.06, burial 0.94, lining_Rg 9.32-9.57 A). Root cause: 60% of the old CV was a mean over 8 tightly packed 6-9 A inter-lobe CB-CB contacts that are sterically locked in the closed holo state and absorb/split the applied force.",
+      "hypothesis": "The ligand spans both Fiedler spectral lobes, so the plausible alternative conformation is a hinge opening driven by rigid-body rotation of the two lobes about the inter-lobe cleft. A single directional coordinate - the signed change in distance between the structured-core Ca centroids of lobe 1 and lobe 2 (non-H/E flexible coil such as 177-198 excluded) - directly encodes the hinge-opening degree of freedom, couples the full moving rigid domains (PB02), is monotonic in opening angle, and is exactly SE(3)-invariant since it is built only from internal centroid geometry. Raising alpha to 55 with always_nonzero gamma, grad_clip_norm 12 and method='md' should overcome the O(1/N) gradient dilution flagged by PB04 and soften the rigid X-ray prior.",
+      "expected_effect": "Achievement ratio rises above 0.4 (actual opening tracks beta instead of saturating near 0.3 A), PC1 becomes monotonic (Spearman > 0.5) because the CV now aligns with the dominant opening mode, pocket lining_Rg increases monotonically from 9.37 A toward >9.6 A with openness rising above 0.08, pocket RMSF share rises above 0.25 as force localizes to the cleft rather than terminal/loop regions, and physical pass_rate stays >= 0.85 under hybrid native physical potentials."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      1.0,
+      2.5,
+      4.0,
+      5.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 55,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 6
+    },
+    "validation_report": {
+      "name": "interlobe_hinge_opening_structured",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 2.796638000290841,
+      "grad_norm": 0.251618891954422,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 0.0
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.0,
+      "rmsf_global_mean": 2.789,
+      "rmsf_pocket_fraction": 0.1896,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "low_physical_pass_rate",
+        "plddt_collapse"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 9.37,
+        "lining_rg_by_beta": {
+          "1": 9.56,
+          "2.5": 9.745,
+          "4": 10.419,
+          "5.5": 10.844
+        },
+        "ligand_com_disp_by_beta": {
+          "1": 0.382,
+          "2.5": 1.135,
+          "4": 1.832,
+          "5.5": 3.289
+        },
+        "openness_by_beta": {
+          "1": 0.076,
+          "2.5": 0.083,
+          "4": 0.122,
+          "5.5": 0.128
+        }
+      }
+    }
+  }
+]

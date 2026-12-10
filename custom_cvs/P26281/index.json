@@ -1,0 +1,159 @@
+[
+  {
+    "target_id": "P26281",
+    "round_idx": 1,
+    "cv_name": "pocket_shell_Cb_ratio",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P26281/round_01_pocket_shell_cb_ratio.py",
+    "description": "Mean per-pair Cb-Cb distance ratio over tight (<12 A in reference) contacts among pocket-lining residues 8,42,43,44,45,53,55,95,121,123. SE(3)-invariant; ~1.0 at reference; >1 opens the buried pocket mouth, <1 compacts.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:05:04Z",
+    "rationale": {
+      "diagnosis": "Single 158-aa domain, intra-domain pocket in closed_buried state (burial=0.75, openness=0.25, SASA=384 A2). 0-5A lining shell is beta-strand-rich (E=5) and constricted by Cb-Cb contacts at 6.2-8.5 A (44-53, 53-123, 45-121, 43-53, 45-123, 8-123). ANM modes are all local_loop (collectivity~0.06) with hotspots on loops 46-49 and 85-89 flanking the mouth. Very high pLDDT 0.955 requires loose grad_clip + hybrid physical potentials.",
+      "hypothesis": "The alternate basin is a pocket-mouth opening: rigid-body separation of the two beta-walls that constrict the buried ligand, gated by loops 46-49/85-89. A CV = mean per-pair Cb-Cb distance ratio over only the tight (<12 A) lining-residue contacts isolates the pocket-shell breathing coordinate. It is SE(3)-invariant (internal distances), concentrated on exactly the constricting pairs rather than diluted over the scaffold, and each pair contributes equal fractional change (ratio ~1.0 at reference). beta>1 opens the shell; beta<1 compacts it.",
+      "expected_effect": "Opening targets (1.03-1.20) should increase pocket SASA/openness and 44-53/45-121/43-123 separations by ~1-2 A, with RMSF localized to 42-55, 121-123 and loops 46-49/85-89; the 0.95 target probes a more compact basin. Hybrid native physical potentials (VDW/chiral/planar + contact) should keep physical pass_rate >= 0.8 and pLDDT preserved while stereochemistry remains clean."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      0.95,
+      1.03,
+      1.1,
+      1.16,
+      1.2
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 30,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "pocket_shell_Cb_ratio",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 20.58670900078141,
+      "grad_norm": 0.07850941270589828,
+      "ref_cv_value": 0.9999999403953552,
+      "se3_max_diff": 5.960464477539063e-08
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.9333,
+      "rmsf_global_mean": 0.495,
+      "rmsf_pocket_fraction": 0.1344,
+      "pc1_beta_spearman": 0.5,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 6.99,
+        "lining_rg_by_beta": {
+          "0.95": 7.006,
+          "1.03": 7.06,
+          "1.1": 7.006,
+          "1.16": 7.011,
+          "1.2": 7.005
+        },
+        "ligand_com_disp_by_beta": {
+          "0.95": 0.237,
+          "1.03": 0.254,
+          "1.1": 0.219,
+          "1.16": 0.301,
+          "1.2": 0.311
+        },
+        "openness_by_beta": {
+          "0.95": 0.224,
+          "1.03": 0.25,
+          "1.1": 0.221,
+          "1.16": 0.245,
+          "1.2": 0.242
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P26281",
+    "round_idx": 2,
+    "cv_name": "pocket_shell_radial_expansion_A",
+    "file_path": "/home/ethan/boltz-2/custom_cvs/P26281/round_02_pocket_shell_radial_expansion_a.py",
+    "description": "Signed Angstrom change in the mean CB distance of the 10 tight pocket-lining residues (8,42,43,44,45,53,55,95,121,123) from their collective centroid. 0.0 at reference; positive = radial pocket-shell expansion (opening), negative = compaction. Uses only internal-centroid distances, hence SE(3)-invariant.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:07:14Z",
+    "rationale": {
+      "diagnosis": "Round 1 pocket CV (Cb-Cb ratio, beta 0.95-1.2) produced actual CV ~1.01 for ALL betas (target achievement 0.84-1.06) = negligible pocket displacement. Because harmonic force scales as (beta - CV) and the ratio CV sits at ~1.0, initial |beta-CV| <= 0.2 gave essentially zero guidance force. Pocket geometry was unchanged (lining_rg 7.00-7.06, openness 0.22-0.25 constant across beta). Global RMSF 0.49 A with pocket share only 0.13; the only mobility was the distal flexible loop 82-92 (peak 6.76 A, 11 A from ligand), and PC1 was non-monotonic with beta (rho=0.5). The pocket was simply never driven.",
+      "hypothesis": "Default state is closed/buried (burial 0.75, openness 0.25) and the alternate state is most plausibly a more solvent-exposed open pocket. A signed Angstrom-scale radial shell-expansion CV (mean CB distance of the 10 tight lining residues from their collective centroid) makes guidance force proportional to |beta - CV| in Angstrom (up to ~4 A), ~20x larger than Round 1's ratio gradients, is SE(3)-invariant and directional (radial opening). Softening the rigid prior with 'solution nmr' conditioning on the stiff scaffold (pLDDT 0.955) lets the pocket remodel while hybrid native physical potentials preserve stereochemistry.",
+      "expected_effect": "For beta = 1-4 A expansion expect lining_rg to rise monotonically (7.0 -> 7.5-9.0 A) and openness to increase (0.25 -> 0.35-0.5); pocket RMSF share to rise from 0.13 toward >0.3 (displacement concentrated on lining residues instead of loop 82-92); PC1 monotonic with beta (rho > 0.7); per-beta physical pass_rate >= 0.8 with ipTM remaining high (>0.9)."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 1,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      1.0,
+      2.0,
+      3.0,
+      4.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 35,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 5
+    },
+    "validation_report": {
+      "name": "pocket_shell_radial_expansion_A",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 2.2811769995314535,
+      "grad_norm": 0.44507601857185364,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 4.76837158203125e-07
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.0,
+      "rmsf_global_mean": 2.477,
+      "rmsf_pocket_fraction": 0.2804,
+      "pc1_beta_spearman": 1.0,
+      "diagnostic_flags": [
+        "low_physical_pass_rate",
+        "plddt_collapse"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 6.99,
+        "lining_rg_by_beta": {
+          "1": 7.88,
+          "2": 8.771,
+          "3": 10.088,
+          "4": 11.581
+        },
+        "ligand_com_disp_by_beta": {
+          "1": 2.024,
+          "2": 3.19,
+          "3": 4.32,
+          "4": 7.742
+        },
+        "openness_by_beta": {
+          "1": 0.159,
+          "2": 0.253,
+          "3": 0.272,
+          "4": 0.359
+        }
+      }
+    }
+  }
+]

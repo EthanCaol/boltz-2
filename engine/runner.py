@@ -457,8 +457,14 @@ class Boltz2GuidedRunner:
         method: str,
         recycling_steps: Optional[int] = None,
         offload_trunk_to_cpu: bool = True,
+        ref_coords: Optional[Tensor] = None,
     ) -> TrunkCache:
-        """Recompute ``TrunkCache`` under a different Boltz-2 experimental method conditioning prior."""
+        """Recompute ``TrunkCache`` under a different Boltz-2 experimental method conditioning prior.
+
+        When ``ref_coords`` is provided, also recomputes ``ref_plddt`` under the new method trunk
+        so physical pLDDT-drop filtering compares apples-to-apples (e.g. NMR baseline ~0.80 vs
+        X-ray baseline ~0.95) instead of falsely flagging ``plddt_collapse``.
+        """
         method_key = method.strip().lower()
         if method_key not in const.method_types_ids:
             msg = (
@@ -516,10 +522,21 @@ class Boltz2GuidedRunner:
             structure=cache.structure,
             processed_dir=cache.processed_dir,
             processed=cache.processed,
-            ref_plddt=cache.ref_plddt,
+            ref_plddt=None,
             method=method_key,
         )
-        if offload_trunk_to_cpu:
+        if ref_coords is not None:
+            rc = ref_coords.detach()
+            if rc.ndim == 2:
+                rc = rc.unsqueeze(0)
+            ref_conf = self.score_confidence(
+                new_cache,
+                rc,
+                offload_after=offload_trunk_to_cpu,
+            )
+            if "plddt" in ref_conf:
+                new_cache.ref_plddt = ref_conf["plddt"][0].detach()
+        elif offload_trunk_to_cpu:
             self._set_stage_residency("diffusion")
         return new_cache
 

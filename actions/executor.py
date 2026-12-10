@@ -150,6 +150,7 @@ class ActionExecutor:
         cache: TrunkCache,
         method: Optional[str],
         offload_trunk_to_cpu: bool,
+        ref_coords: Optional[Any] = None,
     ) -> TrunkCache:
         base_method = getattr(cache, "method", "x-ray diffraction").strip().lower()
         self._trunk_cache_by_method.setdefault((cache.target_id, base_method), cache)
@@ -168,6 +169,7 @@ class ActionExecutor:
                 cache=cache,
                 method=req_method,
                 offload_trunk_to_cpu=offload_trunk_to_cpu,
+                ref_coords=ref_coords,
             )
             self._trunk_cache_by_method[key] = rebuilt
             return rebuilt
@@ -202,6 +204,7 @@ class ActionExecutor:
             cache=cache,
             method=action.native_knobs.method,
             offload_trunk_to_cpu=plan.steering_config.offload_trunk_to_cpu,
+            ref_coords=plan.ctx_for_run.ref_coords,
         )
         results_by_beta: dict[float, SamplingResult] = {}
 

@@ -181,6 +181,7 @@ class _StubRunner:
         cache: TrunkCache,
         method: str,
         offload_trunk_to_cpu: bool = True,  # noqa: ARG002
+        ref_coords=None,  # noqa: ARG002
     ) -> TrunkCache:
         m = method.strip().lower()
         self.rebuilt_methods.append(m)
@@ -192,6 +193,7 @@ class _StubRunner:
             s_inputs=cache.s_inputs,
             pdistogram=cache.pdistogram,
             diffusion_conditioning=cache.diffusion_conditioning,
+            ref_plddt=torch.full((14,), 0.80) if m in ("solution nmr", "md") else cache.ref_plddt,
             method=m,
         )
 
