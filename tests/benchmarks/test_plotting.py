@@ -62,3 +62,77 @@ def test_plot_rmsd_and_pca_on_synthetic_linear_pathway(tmp_path: Path):
     # Verify monotonic progression from apo toward holo
     assert summary["rmsd"]["by_beta"]["4"]["rmsd_y_mean"] < summary["rmsd"]["by_beta"]["0"]["rmsd_y_mean"]
     assert summary["pca"]["pc1_var_pct"] > 70.0
+
+
+def _write_minimal_ca_cif(path: Path, ca_coords: np.ndarray, chain_id: str = "A") -> None:
+    lines = [
+        "data_test",
+        "loop_",
+        "_atom_site.group_PDB",
+        "_atom_site.id",
+        "_atom_site.type_symbol",
+        "_atom_site.label_atom_id",
+        "_atom_site.label_alt_id",
+        "_atom_site.label_comp_id",
+        "_atom_site.label_asym_id",
+        "_atom_site.label_entity_id",
+        "_atom_site.label_seq_id",
+        "_atom_site.pdbx_PDB_ins_code",
+        "_atom_site.Cartn_x",
+        "_atom_site.Cartn_y",
+        "_atom_site.Cartn_z",
+        "_atom_site.occupancy",
+        "_atom_site.B_iso_or_equiv",
+        "_atom_site.auth_seq_id",
+        "_atom_site.auth_comp_id",
+        "_atom_site.auth_asym_id",
+        "_atom_site.auth_atom_id",
+        "_atom_site.pdbx_PDB_model_num",
+    ]
+    for i, (x, y, z) in enumerate(ca_coords, start=1):
+        lines.append(
+            f"ATOM {i} C CA . ALA {chain_id} 1 {i} ? {x:.3f} {y:.3f} {z:.3f} 1.00 20.00 {i} ALA {chain_id} CA 1"
+        )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def test_evaluate_two_state_ensembles_synthetic(tmp_path: Path):
+    from benchmarks.evaluate_conformations import evaluate_two_state_ensembles
+
+    rng = np.random.default_rng(7)
+    L = 24
+    seq = "A" * L
+    t = np.linspace(0, 2 * np.pi, L)
+    s1 = np.stack([3.0 * np.cos(t), 3.0 * np.sin(t), np.linspace(0, 32.0, L)], axis=-1)
+    s2 = s1.copy()
+    s2[12:, 0] += 7.0
+
+    c1 = tmp_path / "state1.cif"
+    c2 = tmp_path / "state2.cif"
+    _write_minimal_ca_cif(c1, s1, chain_id="A")
+    _write_minimal_ca_cif(c2, s2, chain_id="A")
+
+    samples = np.stack(
+        [0.9 * s1 + 0.1 * s2 + rng.normal(0, 0.1, s1.shape) for _ in range(3)]
+        + [0.1 * s1 + 0.9 * s2 + rng.normal(0, 0.1, s1.shape) for _ in range(3)],
+        axis=0,
+    ).astype(np.float32)
+    betas = np.array([-1.0, -1.0, -1.0, 1.0, 1.0, 1.0], dtype=np.float32)
+
+    summary = evaluate_two_state_ensembles(
+        ensembles=[("LLM R1: rocker_cv", samples, betas, 1.0)],
+        ref_ca=s1.astype(np.float32),
+        sample_seq=seq,
+        state1_cif=c1,
+        state1_chain="A",
+        state1_label="IF",
+        state2_cif=c2,
+        state2_chain="A",
+        state2_label="OF",
+        out_dir=tmp_path / "out_two_state",
+        title_prefix="SYNTH_MFS",
+    )
+    assert summary["alt_state"] == "OF"
+    assert summary["exp_rmsd"] > 1.5
+    assert summary["methods"][0]["alt_min"] < 0.5
+    assert Path(summary["plot_path"]).exists()

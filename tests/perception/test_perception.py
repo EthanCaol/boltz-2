@@ -152,6 +152,29 @@ def test_ensemble_diagnostics_rmsf_pca_and_flags():
     md = diag.to_markdown()
     assert "Ensemble Diagnostic Report" in md and "Target Achievement" in md
 
+    # Inject 1 exploded outlier particle (2000 A) at beta=2.0 -> RMSF & PCA should stay uncorrupted
+    corrupted = results_by_beta[2.0].coords.clone()
+    corrupted[0] = corrupted[0] + 2000.0 * torch.randn_like(corrupted[0])
+    results_corrupt = dict(results_by_beta)
+    results_corrupt[2.0] = SamplingResult(
+        coords=corrupted,
+        cv_values=results_by_beta[2.0].cv_values,
+        confidence=results_by_beta[2.0].confidence,
+        traces=results_by_beta[2.0].traces,
+        metadata={"beta": 2.0},
+    )
+    diag_clean = diagnose_ensemble(
+        ctx=ctx,
+        results_by_beta=results_corrupt,
+        target_id="SYNTH_ENS",
+        primary_cv_name="rmsd_ss",
+        anm_result=anm_res,
+    )
+    assert diag_clean.physical_health["exploded_outliers_excluded"] == 1
+    assert diag_clean.rmsf_global_mean < 10.0
+    assert diag_clean.pca_summary["pc1_beta_spearman"] is not None
+    assert diag_clean.pca_summary["pc1_beta_spearman"] > 0.8
+
 
 def test_detect_geometric_lobes_bilobal_vs_single_globule():
     from perception.anatomy import detect_geometric_lobes

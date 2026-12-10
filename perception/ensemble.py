@@ -267,16 +267,39 @@ def diagnose_ensemble(
     N_tot = all_coords.shape[0]
     ca_ens = all_coords[:, ca_idx_np, :]  # [N_tot, N_prot, 3]
 
+    # Identify geometrically sane (non-exploded) particles so 1-2 numeric outliers (>300 A radius
+    # or >25 A catastrophic bond jump) cannot hijack RMSF, PCA, ANM overlap, or pocket evolution,
+    # while physical_health still reports exact metrics over ALL particles.
+    sane_mask = np.ones(N_tot, dtype=bool)
+    for i in range(N_tot):
+        c_i = ca_ens[i]
+        if not np.all(np.isfinite(c_i)):
+            sane_mask[i] = False
+            continue
+        rad = float(np.max(np.linalg.norm(c_i - c_i.mean(axis=0, keepdims=True), axis=-1))) if N_prot > 0 else 0.0
+        if rad > 300.0:
+            sane_mask[i] = False
+            continue
+        if N_prot >= 2:
+            adj_max = float(np.max(np.linalg.norm(c_i[1:] - c_i[:-1], axis=-1)))
+            if adj_max > 25.0:
+                sane_mask[i] = False
+    n_excluded_outliers = int(np.sum(~sane_mask))
+    use_sane_subset = n_excluded_outliers > 0 and int(np.sum(sane_mask)) >= 2
+    ca_diag = ca_ens[sane_mask] if use_sane_subset else ca_ens
+    betas_diag = all_betas[sane_mask] if use_sane_subset else all_betas
+    N_diag = ca_diag.shape[0]
+
     # Reference Cα coordinates (default Boltz-2 prediction or ensemble centroid)
     ref_all = ctx.ref_coords.detach().cpu().numpy().astype(np.float64) if ctx.ref_coords is not None else all_coords[0].astype(np.float64)
     ref_ca = ref_all[ca_idx_np]
 
     # Align ensemble onto reference Cα (on structured SS atoms when available)
     align_mask = ss_res_mask if np.sum(ss_res_mask) >= 6 else np.ones(N_prot, dtype=bool)
-    aligned_ca = np.stack([_kabsch_align_to_ref(ca_ens[i], ref_ca, align_mask) for i in range(N_tot)], axis=0)
+    aligned_ca = np.stack([_kabsch_align_to_ref(ca_diag[i], ref_ca, align_mask) for i in range(N_diag)], axis=0)
 
     # Per-residue RMSF relative to reference structure
-    disp_from_ref = aligned_ca - ref_ca[None, :, :]  # [N_tot, N_prot, 3]
+    disp_from_ref = aligned_ca - ref_ca[None, :, :]  # [N_diag, N_prot, 3]
     rmsf_per_res = np.sqrt(np.mean(np.sum(disp_from_ref**2, axis=-1), axis=0))  # [N_prot]
     rmsf_global_mean = round(float(np.mean(rmsf_per_res)), 3) if N_prot > 0 else 0.0
 
@@ -297,13 +320,13 @@ def diagnose_ensemble(
     rmsf_hotspots = _extract_rmsf_hotspots(rmsf_per_res, res_ids, ss_codes, res_dist_to_lig)
 
     # Distance-matrix PCA summary
-    pca_summary, pca_scores = _compute_distance_pca(ca_ens, all_betas, ref_ca=ref_ca)
+    pca_summary, pca_scores = _compute_distance_pca(ca_diag, betas_diag, ref_ca=ref_ca)
 
     # Overlap between ensemble primary Cartesian displacement vector and ANM modes
     anm_overlap: dict[str, Any] = {}
-    if anm_result is not None and anm_result.modes.size > 0 and N_tot >= 2:
+    if anm_result is not None and anm_result.modes.size > 0 and N_diag >= 2:
         # Compute dominant Cartesian motion vector across aligned ensemble via SVD
-        flat_disp = (aligned_ca - aligned_ca.mean(axis=0, keepdims=True)).reshape(N_tot, -1)
+        flat_disp = (aligned_ca - aligned_ca.mean(axis=0, keepdims=True)).reshape(N_diag, -1)
         _, _, vt_cart = np.linalg.svd(flat_disp, full_matrices=False)
         dom_vec = vt_cart[0]  # [3*N_prot]
         dom_norm = np.linalg.norm(dom_vec) + 1e-12
@@ -331,6 +354,7 @@ def diagnose_ensemble(
         "break_rate": round(float(break_rate), 4),
         "plddt_drop_rate": round(float(plddt_drop_rate), 4),
         "total_clashes": int(sum(x.get("num_clashes", 0) for x in all_per_sample_filters)),
+        "exploded_outliers_excluded": n_excluded_outliers if use_sane_subset else 0,
         "by_beta": per_beta_health,
     }
 
@@ -352,12 +376,19 @@ def diagnose_ensemble(
         openness_by_beta: dict[str, float] = {}
         prot_mask_np = ctx.protein_atom_mask.detach().cpu().numpy().astype(bool)
         prot_atom_res_ids_np = ctx.atom_res_id.detach().cpu().numpy()[prot_mask_np]
+        sample_offset = 0
         for beta_f, res in grouped.items():
             c_np = res.coords.detach().cpu().numpy()
+            P_b = c_np.shape[0]
+            b_sane = sane_mask[sample_offset : sample_offset + P_b]
+            sample_offset += P_b
+            valid_indices = [i for i in range(P_b) if (not use_sane_subset or b_sane[i])]
+            if not valid_indices:
+                valid_indices = list(range(P_b))
             rgs = []
             lig_disps = []
             openness_vals = []
-            for p_i in range(c_np.shape[0]):
+            for p_i in valid_indices:
                 l_xyz = c_np[p_i, l_idx]
                 ctr = c_np[p_i, lig_idx_np].mean(axis=0) if len(lig_idx_np) > 0 else l_xyz.mean(axis=0)
                 rgs.append(float(np.sqrt(np.mean(np.sum((l_xyz - ctr[None, :]) ** 2, axis=-1)))))

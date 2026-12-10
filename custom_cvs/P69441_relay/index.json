@@ -1,0 +1,237 @@
+[
+  {
+    "target_id": "P69441_relay",
+    "round_idx": 1,
+    "cv_name": "lid_floor_cleft_width",
+    "file_path": "custom_cvs/P69441_relay/round_01_lid_floor_cleft_width.py",
+    "description": "Signed change (Angstrom) of the mean C-alpha-C-alpha distance between the LID/gating wall (residues 120-167) and the pocket floor (P-loop 8-16, NMP lobe 30-60, CORE 196-205). Pure internal-distance formulation => exactly SE(3)-invariant; collective and monotonic in adenylate-kinase cleft/lid opening.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:21:15Z",
+    "rationale": {
+      "diagnosis": "214-aa single-domain enzyme with a 31-atom ligand sitting in a closed_buried pocket (burial=0.91, openness=0.09, median_hit=4.44 A, SASA=920 A^2), i.e. Boltz-2's default is a ligand-stabilized CLOSED state. ANM mode 1 (cavity_breathing, w=0.33) hotspots are 42-44/50-57 (NMP lobe) and 160-166 (LID C-term); mode 3 (domain_hinge, w=0.16) hotspots 38-45/139-153/55-57. The 0-5 A pocket shell cleanly partitions into a LID-side wall (119-124,132-138,156,167) and a pocket floor (8-16 P-loop, 30-60 NMP, 198-205). Mean PAE=3.17 with a single detected domain means no rigid inter-domain clamp exists; the functional degree of freedom is LID/NMP gate rotation over the P-loop floor. A global isotropic RMSD would dissipate force into surface loops (e.g. 50-57).",
+      "hypothesis": "The accessible alternative conformation is a lid-lifted / cleft-widened (open, apo-like) state reached by rigid-body rotation of the LID (120-167) and NMP (30-60) lobes away from the CORE P-loop floor. The optimal collective variable is therefore the mean C-alpha-C-alpha separation between the LID wall and the pocket floor: it is intrinsically SE(3)-invariant (internal distances only, no alignment needed), collective over ~49x48 pairs so no single side chain absorbs the strain, monotonic in true cleft opening, and exactly 0.0 at the reference so beta values are direct Angstrom widenings.",
+      "expected_effect": "Positive betas (1.5-6.0 A) should progressively lift the LID and swing the NMP lobe, increasing inter-lobe C-alpha separation by 2-6 A, lowering pocket burial/openness ratio and raising pocket SASA, while RMSF localizes to 38-60 and 119-167. Core/P-loop RMSD should stay <1.5 A and physical pass rate >=0.80 (hybrid native physical potentials). The small negative control (-1.0 A) should be rejected/clash, confirming the closed state is a real minimum rather than an artifact."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.0,
+      1.5,
+      3.0,
+      4.5,
+      6.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 20,
+      "num_sampling_steps": 40,
+      "num_particles": 5,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 4
+    },
+    "validation_report": {
+      "name": "lid_floor_cleft_width",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 13.342583002668107,
+      "grad_norm": 0.2367502897977829,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 3.814697265625e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.84,
+      "rmsf_global_mean": 372.636,
+      "rmsf_pocket_fraction": 0.231,
+      "pc1_beta_spearman": 0.7,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.674,
+        "lining_rg_by_beta": {
+          "-1": 8.65,
+          "1.5": 8.72,
+          "3": 1102.068,
+          "4.5": 11.243,
+          "6": 9.932
+        },
+        "ligand_com_disp_by_beta": {
+          "-1": 0.437,
+          "1.5": 0.525,
+          "3": 231.343,
+          "4.5": 2.932,
+          "6": 1.796
+        },
+        "openness_by_beta": {
+          "-1": 0.066,
+          "1.5": 0.109,
+          "3": 0.484,
+          "4.5": 0.263,
+          "6": 0.253
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P69441_relay",
+    "round_idx": 2,
+    "cv_name": "pocket_cleft_lid_nmp_open",
+    "file_path": "custom_cvs/P69441_relay/round_02_pocket_cleft_lid_nmp_open.py",
+    "description": "Signed Å change of a two-domain breathing coordinate: 0.5*||centroid(LID 122-159) - centroid(CORE 8-16,196-205)|| + 0.5*||centroid(NMP 30-60) - centroid(CORE)||. Pure internal distances => exactly SE(3)-invariant; anchored on a rigid core so it drives coupled LID/NMP detachment (pocket opening) without wasting force on surface loops or distorting secondary structure. Starts at 0.0 on the reference.",
+    "model": "commandcode-plan/deepseek/deepseek-v4.1-flash-fast",
+    "timestamp_utc": "2026-12-10T09:29:48Z",
+    "rationale": {
+      "diagnosis": "Round 1 opened the buried adenylate-kinase pocket in high-β states (openness 0.09→0.25–0.26 at β=4.5/6; ligand-COM displacement 1.8–2.9 Å; target achievement 0.92–0.98; pass 1.0; pLDDT 0.84–0.86), confirming a closed→open breathing pathway. BUT it suffered a catastrophic numerical collapse at intermediate β=3 (actual CV 220±362 Å, pLDDT 0.768, pass 0.60): 2/5 particles fragmented, generating spurious single-residue RMSF hotspots (45,95,66,68,109 = 1800–3300 Å) far from the pocket and inflating the global Cα RMSF to 372 Å. The negative direction (-1) barely moved (openness 0.066, lig disp 0.44 Å), consistent with the buried closed reference sitting at a compaction floor. Because PCA was dominated by the broken particles, PC1–ANM overlap is only 0.047 (non-physical motion) and pocket RMSF share is just 0.23 (off-pocket dilution).",
+      "hypothesis": "The default is a closed, buried AK holo state; the biologically accessible alternate is the open apo state, reached by coupled LID (122–159) and NMP (30–60) domain detachment from a rigid CORE anchor (8–16 ∪ 196–205). The round-1 centroid CV was already directionally correct but the intermediate-β explosion reflects overly aggressive guidance with no gradient clipping and too few particles. I therefore re-formulate the CV as the mean of the LID–CORE and NMP–CORE centroid separations (a pure internal-distance, SE(3)-invariant 'two-domain breathing' coordinate anchored on the rigid core, which concentrates force on the true breathing DOF instead of surface loops) and simultaneously soften the physics: lower α, add grad_clip_norm, raise tstop to leave more unguided healing steps, and use 8 particles/beta for robust SMC selection.",
+      "expected_effect": "Eliminate the β=3 fragmentation (target pass_rate ≥0.95, no single-residue RMSF >50 Å, global Cα RMSF drop to <30 Å), keep pLDDT ≥0.88 for all β, and produce a monotonic openness/lining-Rg increase along the β sweep [−1.5,1.5,3.0,4.5,6.0] with pocket RMSF share rising above 0.4 and PC1–ANM overlap improving as the ensemble is dominated by genuine LID/NMP breathing rather than collapse."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      -1.5,
+      1.5,
+      3.0,
+      4.5,
+      6.0
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 16,
+      "num_sampling_steps": 40,
+      "num_particles": 8,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 6
+    },
+    "validation_report": {
+      "name": "pocket_cleft_lid_nmp_open",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 6.244366999453632,
+      "grad_norm": 0.32166367769241333,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 3.814697265625e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.875,
+      "rmsf_global_mean": 1.693,
+      "rmsf_pocket_fraction": 0.2698,
+      "pc1_beta_spearman": 0.9,
+      "diagnostic_flags": [
+        "under_achieved_beta"
+      ],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.674,
+        "lining_rg_by_beta": {
+          "-1.5": 8.703,
+          "1.5": 8.724,
+          "3": 8.844,
+          "4.5": 8.798,
+          "6": 8.969
+        },
+        "ligand_com_disp_by_beta": {
+          "-1.5": 1.451,
+          "1.5": 0.792,
+          "3": 0.816,
+          "4.5": 0.597,
+          "6": 0.792
+        },
+        "openness_by_beta": {
+          "-1.5": 0.072,
+          "1.5": 0.074,
+          "3": 0.1,
+          "4.5": 0.109,
+          "6": 0.113
+        }
+      }
+    }
+  },
+  {
+    "target_id": "P69441_relay",
+    "round_idx": 3,
+    "cv_name": "core_anchored_lid_nmp_breathing",
+    "file_path": "custom_cvs/P69441_relay/round_03_core_anchored_lid_nmp_breathing.py",
+    "description": "Signed Angstrom change (relative to the reference structure, starts at 0.0) of a two-domain breathing coordinate: 0.5*||centroid(CA of LID 119-167) - centroid(CA of CORE)| + 0.5*||centroid(CA of NMP 29-60) - centroid(CA of CORE)||, with CORE = 1-28 + 61-118 + 168-214 (~133 residues). Using the whole structured core as the anchor dilutes the core per-atom gradient ~7x so guidance work concentrates on the two genuinely mobile adenylate-kinase domains (LID, NMP) instead of dragging a small floor patch. Pure internal centroid distances => exactly SE(3) invariant.",
+    "model": "workbuddy/deepseek-v4.1-flash",
+    "timestamp_utc": "2026-12-10T09:32:25Z",
+    "rationale": {
+      "diagnosis": "Round 2 delivered a clean, physically healthy and monotone pathway (pass=0.88, clash/break=0.00, PC1=75.4% with beta-monotonicity rho=0.90, PC1-vs-ANM cos=0.697 on mode 1 'cavity_breathing'), but it clearly UNDER-SHOT its targets: requested betas 1.5/3/4.5/6 returned actuals -0.16/0.37/0.94/1.05 (achievement 0.12-0.21), and the pocket barely remodeled (openness 0.072->0.113, lining_Rg 8.67->8.97 A, ligand COM drift <1.5 A). RMSF was dominated by the two genuinely mobile elements (47-58, NMP lobe, peak 6.27 A; 139-158, LID loop, peak 4.88 A) while 124-133 (3.7 A from ligand) also moved. Diagnosis of the under-achievement: the Round-2 CV anchored on a tiny 19-residue 'floor' (8-16 + 196-205). For a centroid-separation CV the per-atom gradient scales as 1/N_group, so those 19 floor residues received ~5x the per-atom force of the 38-residue LID and 31-residue NMP groups - guidance energy was spent dragging/distorting a small core patch instead of separating the domains, and the coordinate saturated near +1.0 A.",
+      "hypothesis": "Adenylate kinase (P69441) opens by rigid-body rotation of the LID (119-167) and NMP (29-60) domains away from the CORE (1-28, 61-118, 168-214) about the ANM mode-1/3 hinge hotspots (38-45, 50-57, 160-166); the default prediction is a closed, buried state (openness 0.09) so the unseen alternative is the ligand-releasable OPEN apo-like state. Re-formulating the same breathing coordinate with the ENTIRE structured CORE (~133 res) as the anchor dilutes the core per-atom gradient ~7x, so nearly all steering work goes into the two mobile domains and the CV no longer saturates. Because the pathway is already monotone and clean (PB08), I relay the reference onto the beta=4.5 structure (pLDDT 0.898, pass=1.00) - banking the ~1 A already traversed - and push further along the same opening coordinate into the next basin with a moderate alpha increase.",
+      "expected_effect": "Signed two-domain breathing coordinate (0.5*d(LID,CORE)+0.5*d(NMP,CORE)) with full-core anchoring should achieve 0.4-1.5 A of additional separation at beta targets 1.0-4.5 measured from the relayed open state (achievement ratio rising from ~0.2 to >=0.4). Expect lining_Rg >9.1 A and openness >0.13 (vs 8.97 / 0.11), ligand COM displacement staying <2 A (no ligand ejection), pocket RMSF share rising above 0.27 with continued motion localized in 47-58 and 139-158, physical pass_rate >=0.85 with clash_rate 0.00, and PC1-vs-ANM overlap maintained/improved."
+    },
+    "potential": {
+      "kind": "harmonic",
+      "beta": 0.0,
+      "low": 0.0,
+      "high": 0.0,
+      "sign": 1.0,
+      "scale": 1
+    },
+    "beta_values": [
+      1.0,
+      2.0,
+      3.0,
+      4.5
+    ],
+    "steering_summary": {
+      "mode": "hybrid",
+      "alpha": 25,
+      "num_sampling_steps": 40,
+      "num_particles": 6,
+      "gamma_mode": "always_nonzero",
+      "tstart": 40,
+      "tstop": 5
+    },
+    "validation_report": {
+      "name": "core_anchored_lid_nmp_breathing",
+      "shape": [
+        2
+      ],
+      "elapsed_ms": 4.971816997567657,
+      "grad_norm": 0.18891920149326324,
+      "ref_cv_value": 0.0,
+      "se3_max_diff": 3.814697265625e-06
+    },
+    "outcome_metrics": {
+      "pass_rate": 0.8333,
+      "rmsf_global_mean": 2.614,
+      "rmsf_pocket_fraction": 0.2852,
+      "pc1_beta_spearman": 0.8,
+      "diagnostic_flags": [],
+      "pocket_evolution": {
+        "ref_lining_rg": 8.674,
+        "lining_rg_by_beta": {
+          "1": 8.715,
+          "2": 8.952,
+          "3": 9.613,
+          "4.5": 10.221
+        },
+        "ligand_com_disp_by_beta": {
+          "1": 0.853,
+          "2": 0.905,
+          "3": 1.111,
+          "4.5": 1.976
+        },
+        "openness_by_beta": {
+          "1": 0.091,
+          "2": 0.115,
+          "3": 0.229,
+          "4.5": 0.276
+        }
+      }
+    }
+  }
+]
